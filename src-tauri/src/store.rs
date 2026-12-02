@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::crypt;
 
 // seenVersion — версия, о новинках которой пользователь уже знает (плашка «Что нового» после обновления)
-pub const PUBLIC_KEYS: [&str; 14] = [
+pub const PUBLIC_KEYS: [&str; 15] = [
     "quality",
     "volume",
     "shuffle",
@@ -24,6 +24,7 @@ pub const PUBLIC_KEYS: [&str; 14] = [
     "viz",
     "profileLocal",
     "lyrics",
+    "translation",
     "seenVersion",
     "clipLat",
 ];

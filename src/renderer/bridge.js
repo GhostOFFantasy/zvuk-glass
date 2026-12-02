@@ -15,6 +15,37 @@
   if (document.body) markMobile();
   else document.addEventListener('DOMContentLoaded', markMobile);
 
+  // Единый режим ресайза: события кадрируются в один requestAnimationFrame,
+  // а полное качество возвращается после короткой паузы.
+  let windowResizing = false;
+  let resizeTimer = 0;
+  let resizeRaf = 0;
+  const setWindowResizing = (value) => {
+    if (windowResizing === value) return;
+    windowResizing = value;
+    document.body?.classList.toggle('window-resizing', value);
+    window.dispatchEvent(new CustomEvent('zg:window-resizing', { detail: { active: value } }));
+  };
+  window.ZgResize = {
+    get active() { return windowResizing; },
+    finish() {
+      clearTimeout(resizeTimer);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+      setWindowResizing(false);
+    },
+  };
+  window.addEventListener('resize', () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      setWindowResizing(true);
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => setWindowResizing(false), 140);
+    });
+  }, { passive: true });
+  window.addEventListener('blur', () => window.ZgResize.finish());
+
   const toError = (e) => {
     const err = new Error((e && e.message) || String(e));
     err.code = (e && e.code) || 'ERROR';
@@ -61,6 +92,8 @@
           title: String(t.title || ''),
           duration: Number(t.duration) || 0,
         }).catch(() => null),
+      translate: (lines, source, target) =>
+        invoke('lyrics_translate', { lines: Array.isArray(lines) ? lines : [String(lines || '')], source, target }),
     },
     /** Серая уменьшенная копия кадра окна ({ w, h, data: base64 }) — для подбора цвета интерфейса над клипом. */
     ui: { probe: (width) => invoke('ui_probe', { width: Math.round(width) }).catch(() => null) },
@@ -100,6 +133,7 @@
       onStatus: (fn) => listen('update:status', (e) => fn(e.payload)),
     },
     setZoom: (f) => invoke('set_zoom', { factor: Number(f) || 1 }),
+    setFullscreen: (on) => MOBILE ? Promise.resolve() : invoke('win_action', { action: on ? 'fullscreen' : 'windowed' }).catch(() => {}),
     openZvuk: (url) => invoke('shell_open', { url: String(url || '') }),
     screenshotReady: (delay) => invoke('screenshot_ready', { delay: typeof delay === 'number' ? Math.max(0, Math.round(delay)) : null }),
     // служебные проверки (работают только в режиме снимков)

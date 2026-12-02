@@ -100,7 +100,7 @@
     }
     const busy = s.state === 'run';
     return `<div class="vz-auto">
-      <div class="vz-auto-row"><button type="button" class="switch${on ? ' on' : ''}" data-vclip="auto" title="${busy ? 'Остановить подстройку' : 'Автосинхронизация'}" aria-label="Автосинхронизация" aria-pressed="${on}"></button>
+      <div class="vz-auto-row"><button type="button" class="switch${on ? ' on' : ''}" data-vclip="auto" role="switch" title="${busy ? 'Остановить подстройку' : 'Автосинхронизация'}" aria-label="Автосинхронизация" aria-checked="${on}"></button>
         <span>Автосинхронизация<small>сопоставление музыки, без микрофона</small></span>
         ${on && !busy ? `<button type="button" class="btn small" data-vclip="recal" title="${a ? 'Измерить заново' : 'Подстроить'}" aria-label="${a ? 'Измерить заново' : 'Подстроить'}">${icon('refresh')}</button>` : ''}</div>
       <div class="vz-q-opts vz-sync-modes" aria-label="Режим синхронизации">
@@ -108,9 +108,9 @@
       </div>
       ${line}
       <div class="vz-prefs">
-        <label class="vz-check"><button type="button" class="switch${Clip.pref('clipRestart') ? ' on' : ''}" data-vpref="clipRestart" aria-label="В начало после синхронизации" aria-pressed="${Clip.pref('clipRestart')}"></button><span>В начало после синхронизации</span></label>
-        <label class="vz-check"><button type="button" class="switch${Clip.pref('clipKeepPaused') ? ' on' : ''}" data-vpref="clipKeepPaused" aria-label="Оставлять клип на экране при паузе" aria-pressed="${Clip.pref('clipKeepPaused')}"></button><span>Оставлять клип на экране при паузе</span></label>
-        <label class="vz-check"><button type="button" class="switch${Clip.pref('inkEnabled') ? ' on' : ''}" data-vpref="inkEnabled" aria-label="Контрастный контур текста" aria-pressed="${Clip.pref('inkEnabled')}"></button><span>Контрастный контур текста</span></label>
+        <label class="vz-check"><button type="button" class="switch${Clip.pref('clipRestart') ? ' on' : ''}" data-vpref="clipRestart" role="switch" aria-label="В начало после синхронизации" aria-checked="${Clip.pref('clipRestart')}"></button><span>В начало после синхронизации</span></label>
+        <label class="vz-check"><button type="button" class="switch${Clip.pref('clipKeepPaused') ? ' on' : ''}" data-vpref="clipKeepPaused" role="switch" aria-label="Оставлять клип на экране при паузе" aria-checked="${Clip.pref('clipKeepPaused')}"></button><span>Оставлять клип на экране при паузе</span></label>
+        <label class="vz-check"><button type="button" class="switch${Clip.pref('inkEnabled') ? ' on' : ''}" data-vpref="inkEnabled" role="switch" aria-label="Контрастный контур текста" aria-checked="${Clip.pref('inkEnabled')}"></button><span>Контрастный контур текста</span></label>
       </div>
     </div>`;
   }
@@ -227,7 +227,13 @@
         });
       }
 
+      const focusAttrs = ['vclose', 'vk', 'vv', 'vr', 'vclip', 'vclipq', 'vpref', 'vresponse', 'vfile', 'vclear', 'vtoggle'];
       const renderPanel = () => {
+        const active = document.activeElement;
+        const focusSelector = panel.contains(active) ? focusAttrs
+          .filter((key) => active.hasAttribute(`data-${key}`))
+          .map((key) => `[data-${key}="${CSS.escape(active.getAttribute(`data-${key}`) || '')}"]`).join('') : '';
+        const scrollTop = panel.scrollTop;
         const s = settings();
         const mediaKey = s.bg === 'video' ? 'vizVideo' : s.bg === 'image' ? 'vizImage' : null;
         const has = mediaKey && Custom.media[mediaKey];
@@ -246,7 +252,7 @@
               ${mediaKey ? `<div class="vz-file">
                 <button type="button" class="btn small${has ? '' : ' primary'}" data-vfile="${mediaKey}">${icon('upload')}${has ? 'Заменить' : s.bg === 'video' ? 'Выбрать видео' : 'Выбрать картинку'}</button>
                 ${has ? `<button type="button" class="btn small" data-vclear="${mediaKey}" aria-label="Удалить выбранный файл">${icon('trash')}</button>` : ''}</div>` : ''}
-              ${s.bg === 'video' && has ? `<label class="vz-check vz-video-pulse"><button type="button" class="switch${s.pulse ? ' on' : ''}" data-vtoggle="pulse" aria-label="Пульсировать в такт" aria-pressed="${s.pulse}"></button><span>Пульсировать в такт</span></label>` : ''}
+              ${s.bg === 'video' && has ? `<label class="vz-check vz-video-pulse"><button type="button" class="switch${s.pulse ? ' on' : ''}" data-vtoggle="pulse" role="switch" aria-label="Пульсировать в такт" aria-checked="${s.pulse}"></button><span>Пульсировать в такт</span></label>` : ''}
               <div class="vz-dim">
                 <div class="vz-control-head"><label for="${panelId}-dim">Затемнение фона</label><output class="vz-control-value" data-vvalue="dim" for="${panelId}-dim">${s.dim}%</output></div>
                 <div class="vz-range"><input id="${panelId}-dim" type="range" class="range" data-vr="dim" min="0" max="85" step="1" value="${s.dim}" aria-label="Затемнение фона"></div>
@@ -275,6 +281,8 @@
             </section>
           </div>`;
         panel.querySelectorAll('.range').forEach((r) => updateRangeFill(r));
+        if (focusSelector) (panel.querySelector(focusSelector) || panel.querySelector('[data-vclose]'))?.focus({ preventScroll: true });
+        panel.scrollTop = scrollTop;
       };
 
       const handle = Viz.attach(canvas, {
@@ -296,9 +304,12 @@
 
       const setPanelOpen = (open, returnFocus = false) => {
         panel.classList.toggle('hidden', !open);
+        host.classList.toggle('vz-panel-open', open);
         gear.setAttribute('aria-expanded', String(open));
-        if (open) renderPanel();
-        else if (returnFocus) gear.focus();
+        if (open) {
+          renderPanel();
+          panel.querySelector('[data-vclose]')?.focus({ preventScroll: true });
+        } else if (returnFocus || panel.contains(document.activeElement)) gear.focus({ preventScroll: true });
       };
       gear.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -306,16 +317,32 @@
       });
       const outside = (e) => {
         if (!panel.isConnected) return document.removeEventListener('mousedown', outside);
-        if (!panel.classList.contains('hidden') && !panel.contains(e.target) && e.target !== gear && !gear.contains(e.target)) setPanelOpen(false);
+        if (!panel.classList.contains('hidden') && !panel.contains(e.target) && e.target !== gear && !gear.contains(e.target)) setPanelOpen(false, true);
       };
       const onKeydown = (e) => {
-        if (e.key === 'Escape' && !panel.classList.contains('hidden')) {
-          e.stopPropagation();
+        if (panel.classList.contains('hidden')) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
           setPanelOpen(false, true);
+          return;
+        }
+        if (e.key !== 'Tab') return;
+        const items = [...panel.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+          .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+        if (!items.length) return;
+        const first = items[0], last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !panel.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+          e.preventDefault();
+          first.focus();
         }
       };
       document.addEventListener('mousedown', outside);
-      document.addEventListener('keydown', onKeydown);
+      document.addEventListener('keydown', onKeydown, true);
 
       // статус клипа меняется сам (поиск, ошибки) — обновляем открытую панель
       const offClip = Clip.onChange(() => panel.isConnected && !panel.classList.contains('hidden') && settings().bg === 'clip' && renderPanel());
@@ -432,7 +459,8 @@
           if (clip) clip.detach();
           clip = null;
           document.removeEventListener('mousedown', outside);
-          document.removeEventListener('keydown', onKeydown);
+          document.removeEventListener('keydown', onKeydown, true);
+          host.classList.remove('vz-panel-open');
           gear.remove();
           panel.remove();
           layer.querySelectorAll('.vz-media, .vz-shade, .vz-canvas').forEach((x) => x.remove());

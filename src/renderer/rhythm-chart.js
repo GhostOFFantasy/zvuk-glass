@@ -1,11 +1,13 @@
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const DIFFICULTIES = {
-  easy: { label: 'Лёгкий', lanes: 4, density: .45, lookahead: 2.4, windows: { perfect: .06, great: .11, good: .185 }, score: .8 },
-  normal: { label: 'Средний', lanes: 4, density: .72, lookahead: 2.15, windows: { perfect: .045, great: .085, good: .15 }, score: 1 },
-  hard: { label: 'Сложный', lanes: 4, density: 1, lookahead: 1.85, windows: { perfect: .035, great: .07, good: .13 }, score: 1.2 },
-  expert: { label: 'Эксперт', lanes: 5, density: 1.3, lookahead: 1.65, windows: { perfect: .028, great: .055, good: .11 }, score: 1.5 },
+  easy: { label: 'Лёгкий', lanes: 4, density: .45, score: 1 },
+  normal: { label: 'Средний', lanes: 4, density: .72, score: 1 },
+  hard: { label: 'Сложный', lanes: 4, density: 1.35, score: 1 },
+  expert: { label: 'Эксперт', lanes: 5, density: 1.75, score: 1 },
 };
+// Сложность меняет чарт и пятую дорожку, но не делает управление менее отзывчивым.
+export const HIT_WINDOWS = Object.freeze({ perfect: .05, great: .09, good: .15 });
 
 /* Чарт строится до старта. Спектральный поток отмечает атаки звука, а не громкость кадра. */
 export class RhythmChart {
@@ -191,7 +193,7 @@ function makeChart(features, track, duration, difficultyId) {
     if (value < mean * 1.12 + deviation * .42 || value < .006) continue;
     const time = (i * hop + size * .5) / rate;
     const last = onsets[onsets.length - 1];
-    if (last && time - last.time < .14) {
+    if (last && time - last.time < .10) {
       if (value > last.strength) { last.time = time; last.strength = value; last.bass = bass[i]; last.treble = treble[i]; last.centroid = centroid[i]; }
       continue;
     }
@@ -206,16 +208,17 @@ function makeChart(features, track, duration, difficultyId) {
   while (period < .3) period *= 2;
   while (period > 1) period *= .5;
   const averageStrength = median(onsets.map((onset) => onset.strength), .02);
+  const minGap = difficultyId === 'expert' ? .105 : difficultyId === 'hard' ? .14 : difficultyId === 'normal' ? .24 : .32;
   const selected = [];
   for (const onset of onsets) {
     if (onset.time < 2.75 || onset.time > duration - .65) continue;
     const last = selected[selected.length - 1];
     const distance = last ? onset.time - last.time : 1;
-    if (distance < .22) {
-      if (onset.strength > last.strength * 1.12) selected[selected.length - 1] = onset;
+    if (distance < minGap) {
+      if (onset.strength > last.strength * 1.16) selected[selected.length - 1] = onset;
       continue;
     }
-    if (distance < .34 && onset.strength < averageStrength * .55) continue;
+    if (distance < minGap * 1.45 && onset.strength < averageStrength * .55) continue;
     selected.push(onset);
   }
 
@@ -228,34 +231,60 @@ function makeChart(features, track, duration, difficultyId) {
   for (let i = 0; i < levelSelected.length; i++) {
     const onset = levelSelected[i];
     const previous = filled[filled.length - 1];
-    if (difficulty.density >= 1 && previous && onset.time - previous.time > Math.max(1.35, period * 2.6)) {
-      for (let time = previous.time + period; time < onset.time - period * .6; time += period) {
-        if (time > 2.75) filled.push({ ...previous, time, strength: previous.strength * .35, inferred: true });
+    if (difficulty.density >= 1 && previous) {
+      const gap = onset.time - previous.time;
+      if (gap > Math.max(1.35, period * 2.6)) {
+        for (let time = previous.time + period; time < onset.time - period * .6; time += period) {
+          if (time > 2.75) filled.push({ ...previous, time, strength: previous.strength * .35, inferred: true });
+        }
       }
-    }
-    if (difficulty.density > 1 && previous && onset.time - previous.time > period * 1.25) {
-      const time = previous.time + (onset.time - previous.time) * .5;
-      if (time - previous.time > .28 && onset.time - time > .28) filled.push({ ...previous, time, strength: previous.strength * .48, inferred: true });
+      const extraGap = difficultyId === 'expert' ? .28 : .48;
+      const time = previous.time + gap * .5;
+      if (gap > extraGap && time - previous.time > minGap && onset.time - time > minGap) {
+        filled.push({ ...previous, time, strength: previous.strength * .48, inferred: true });
+      }
     }
     filled.push(onset);
   }
+  filled.sort((a, b) => a.time - b.time);
   let seed = 7919;
   for (const char of String(track.id)) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
   const laneCount = difficulty.lanes;
+  const walk = laneCount === 5 ? [0, 1, 2, 3, 4, 3, 2, 1] : [0, 1, 2, 3, 2, 1];
+  let previousLane = seed % laneCount;
   const notes = filled.map((onset, index) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const next = filled[index + 1];
     const gap = next ? next.time - onset.time : period;
-    const hold = gap > .72 && index % (difficultyId === 'expert' ? 5 : 7) === (difficultyId === 'expert' ? 2 : 5);
-    const lane = (Math.floor(onset.centroid / 650) + (onset.bass > onset.treble * .15 ? 1 : 0) + (seed % 3) + index) % laneCount;
+    const hold = gap > .78 && index % (difficultyId === 'expert' ? 7 : 9) === 3;
+    let lane = walk[(index + seed % walk.length) % walk.length];
+    if (onset.strength > averageStrength * 1.45) {
+      lane = (Math.floor(onset.centroid / 780) + (onset.bass > onset.treble * .15 ? 1 : 0) + index) % laneCount;
+    }
+    if (lane === previousLane && gap < .2 && index % 3 !== 0) lane = (lane + 1 + (index % (laneCount - 1))) % laneCount;
+    previousLane = lane;
+    const phrase = index % 40;
     return {
-      id: index + 1, lane, time: onset.time, duration: hold ? clamp(gap * .62, .45, 1.55) : 0,
-      strength: onset.strength, inferred: Boolean(onset.inferred), state: 'pending', judgement: null,
+      id: index + 1, lane, time: onset.time, duration: hold ? clamp(gap * .58, .45, 1.4) : 0,
+      strength: onset.strength, inferred: Boolean(onset.inferred), overdrive: phrase >= 24 && phrase < 29,
+      state: 'pending', judgement: null,
     };
   });
+  const expandedNotes = [];
+  notes.forEach((note, index) => {
+    expandedNotes.push(note);
+    const chordEvery = difficultyId === 'expert' ? 6 : difficultyId === 'hard' ? 11 : 0;
+    if (chordEvery && index % chordEvery === 2 && note.strength > averageStrength * .75 && !note.duration) {
+      expandedNotes.push({ ...note, lane: (note.lane + 1 + (index % (laneCount - 1))) % laneCount, strength: note.strength * .78, inferred: true });
+    }
+  });
+  expandedNotes.forEach((note, index) => { note.id = index + 1; });
   return {
-    notes, bpm: Math.round(60 / period), onsets: onsets.length, inferred: notes.filter((n) => n.inferred).length,
-    windows: { ...difficulty.windows }, lanes: laneCount, lookahead: difficulty.lookahead,
-    difficulty: difficultyId, scoreScale: difficulty.score,
+    notes: expandedNotes, bpm: Math.round(60 / period), onsets: onsets.length, inferred: expandedNotes.filter((n) => n.inferred).length,
+    windows: { ...HIT_WINDOWS }, lanes: laneCount, lookahead: 2.15,
+    difficulty: difficultyId, scoreScale: 1,
+    targetScore: expandedNotes.reduce((total, note, index) => total
+      + 1000 * Math.min(4, 1 + Math.floor((index + 1) / 10))
+      + (note.duration ? 350 + note.duration * 300 + 300 : 0), 0),
   };
 }

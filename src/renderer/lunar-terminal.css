@@ -1,0 +1,494 @@
+/* «Лунный терминал» — только оконная hero-панель «Музыкальной орбиты».
+   Фон статичный; все элементы управления остаются штатными DOM-кнопками. */
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal {
+  --lunar-pad-x: 46px;
+  --lunar-pad-y: 42px;
+  display: block;
+  height: clamp(470px, 60vh, 620px);
+  min-height: 470px;
+  padding: var(--lunar-pad-y) var(--lunar-pad-x);
+  border-radius: 25px;
+  background:
+    linear-gradient(90deg, rgba(3,7,17,.76) 0%, rgba(3,7,17,.5) 34%, rgba(3,7,17,.08) 66%, transparent 100%),
+    linear-gradient(0deg, rgba(2,6,14,.38), transparent 42%),
+    url('assets/nova/wallpapers/lunar-terminal.png') center 46% / cover no-repeat,
+    #070b16;
+  box-shadow: inset 0 0 0 1px rgba(190,205,232,.12), 0 28px 80px rgba(0,2,10,.28);
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-cosmos,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-ring-seek,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-orbital-map,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-instrument-action,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-focus-footer {
+  display: none;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-vignette {
+  background: none;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-coordinates {
+  top: 29px;
+  left: var(--lunar-pad-x);
+  right: 224px;
+  justify-content: space-between;
+  color: rgba(169,182,203,.72);
+  font-size: 8px;
+  letter-spacing: 1.35px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-coordinates i {
+  display: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-coordinates span:last-child {
+  margin-left: auto;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-focus-btn {
+  top: 22px;
+  right: 24px;
+  height: 36px;
+  border-radius: 12px;
+  color: #dce2ed;
+  background: rgba(10,16,28,.62);
+  box-shadow: inset 0 0 0 1px rgba(151,169,198,.24);
+  backdrop-filter: none;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-copy {
+  position: relative;
+  width: min(53%, 650px);
+  max-width: none;
+  padding-top: 42px;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-kicker {
+  gap: 10px;
+  color: rgba(196,207,224,.84);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 1.5px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-live-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--nova-mint);
+  box-shadow: 0 0 0 4px rgba(172,232,208,.08), 0 0 14px rgba(172,232,208,.32);
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-title {
+  margin: 18px 0 20px;
+  font-size: clamp(48px, 4.5vw, 68px);
+  font-weight: 700;
+  line-height: .94;
+  letter-spacing: -2.7px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-title span {
+  display: block;
+  text-shadow: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-title .lunar-title-white {
+  color: #f2f4fa;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-title .lunar-title-accent {
+  margin-top: 7px;
+  color: var(--nova-lilac);
+  font-size: 1.14em;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-sub {
+  max-width: 520px;
+  color: #c6cddb;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-tagline {
+  margin: 9px 0 0;
+  max-width: 540px;
+  color: rgba(164,175,195,.88);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-mood-note {
+  display: none;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-dock {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 540px);
+  min-height: 84px;
+  margin-top: 28px;
+  padding: 12px 14px;
+  overflow: hidden;
+  border: 1px solid rgba(154,170,198,.2);
+  border-radius: 22px;
+  background: rgba(11,17,29,.82);
+  box-shadow: 0 12px 32px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.035);
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal #wvNowSlot {
+  display: contents;
+  margin: 0;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now {
+  display: contents;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now img {
+  order: 1;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  object-fit: cover;
+  animation: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now .nt {
+  order: 2;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px 0 0;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now .nt div {
+  max-width: 100%;
+  color: #f0f2f7;
+  font-size: 15px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now .nt .a {
+  margin-top: 4px;
+  color: rgba(157,166,185,.9);
+  font-size: 12px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play {
+  position: relative;
+  order: 3;
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play {
+  position: relative;
+  inset: auto;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #102321;
+  background: var(--nova-mint);
+  box-shadow: 0 0 0 1px rgba(172,232,208,.12), 0 7px 22px rgba(172,232,208,.12);
+  pointer-events: auto;
+  transform: none;
+  transition: transform .2s var(--ease), background .2s ease;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play::before,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play::after {
+  display: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play > .i,
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play.playing > .i {
+  width: 24px;
+  height: 24px;
+  color: #102321;
+  filter: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play:hover {
+  color: #071411;
+  background: #c0f4e2;
+  transform: scale(1.045);
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play:active {
+  transform: scale(.96);
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now > .like-btn {
+  order: 4;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now > .icon-btn:last-child {
+  order: 5;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now .icon-btn {
+  flex: none;
+  width: 28px;
+  height: 36px;
+  color: #cbd3e1;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-hint {
+  order: 1;
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  color: #c4ccda;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-hint .i {
+  flex: none;
+  color: var(--nova-mint);
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption {
+  position: absolute;
+  right: 42px;
+  bottom: 34px;
+  left: 68%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  color: rgba(147,163,183,.74);
+  font-size: 7px;
+  letter-spacing: 1.25px;
+  pointer-events: none;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 0;
+  width: 64px;
+  height: 1px;
+  background: rgba(172,232,208,.45);
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption span:last-child {
+  text-align: right;
+}
+
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-now .wv-empty-art {
+  order: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(172,232,208,.12);
+  border-radius: 14px;
+  color: var(--nova-mint);
+  background: rgba(172,232,208,.055);
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-empty-art .i {
+  width: 24px;
+  height: 24px;
+}
+body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-terminal-play .wv-play-label {
+  display: none;
+}
+
+/* В погружении док исчезает, а штатные транспорт и 3D-орбита работают как раньше. */
+body.wave-focus .wv-hero.lunar-terminal .lunar-dock,
+.wv-hero.lunar-terminal:fullscreen .lunar-dock {
+  display: contents;
+}
+body.wave-focus .wv-hero.lunar-terminal .lunar-terminal-play,
+.wv-hero.lunar-terminal:fullscreen .lunar-terminal-play,
+body.wave-focus .wv-hero.lunar-terminal .lunar-tagline,
+.wv-hero.lunar-terminal:fullscreen .lunar-tagline,
+body.wave-focus .wv-hero.lunar-terminal .lunar-orbit-caption,
+.wv-hero.lunar-terminal:fullscreen .lunar-orbit-caption {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal {
+    --lunar-pad-x: 32px;
+    --lunar-pad-y: 32px;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-copy {
+    width: min(58%, 590px);
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption {
+    left: 70%;
+    right: 28px;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption span:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal {
+    --lunar-pad-x: 24px;
+    --lunar-pad-y: 26px;
+    background-position: 58% 46%;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-copy {
+    width: min(66%, 520px);
+    padding-top: 38px;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-title {
+    font-size: 45px;
+    letter-spacing: -2px;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-tagline {
+    max-width: 390px;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-orbit-caption {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-copy {
+    width: 100%;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal {
+    background-position: 64% 46%;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .wv-coordinates span:last-child,
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-tagline {
+    display: none;
+  }
+  body.theme-orbit:not(.wave-focus) .wv-hero.lunar-terminal .lunar-dock {
+    width: 100%;
+  }
+}
+
+/* Компактная версия для маленькой панели на главной. Размеры и состав элементов сохранены. */
+body.theme-orbit .home-wave.lunar-terminal-home {
+  border-radius: 24px;
+  background:
+    linear-gradient(90deg, rgba(3,7,17,.78) 0%, rgba(3,7,17,.5) 35%, rgba(3,7,17,.08) 68%, transparent 100%),
+    linear-gradient(0deg, rgba(2,6,14,.34), transparent 45%),
+    url('assets/nova/wallpapers/lunar-terminal.png') center 46% / cover no-repeat,
+    #070b16;
+  box-shadow: inset 0 0 0 1px rgba(190,205,232,.12), 0 24px 65px rgba(0,2,10,.26);
+}
+body.theme-orbit .home-wave.lunar-terminal-home::before,
+body.theme-orbit .home-wave.lunar-terminal-home::after {
+  display: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-cosmos {
+  display: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-orbital-map {
+  opacity: 0;
+  visibility: hidden;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-studio-topline {
+  color: rgba(147,163,183,.76);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-kicker {
+  color: rgba(196,207,224,.84);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .wave-text h2 {
+  color: #f2f4fa;
+  font-weight: 650;
+  letter-spacing: -2.3px;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .wave-text h2 em {
+  color: var(--nova-lilac);
+  font-weight: 600;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .wave-text p {
+  color: rgba(176,186,204,.9);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .chip {
+  border-radius: 10px;
+  color: #c6cfdd;
+  background: rgba(10,17,29,.66);
+  box-shadow: inset 0 0 0 1px rgba(154,170,198,.12);
+  backdrop-filter: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .chip:hover {
+  color: #f2f4fa;
+  background: rgba(26,35,52,.82);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .chip.on {
+  color: #102321;
+  background: var(--nova-mint);
+  box-shadow: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-settings {
+  color: rgba(190,201,218,.9);
+  background: transparent;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play {
+  top: 46%;
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  width: 72px;
+  height: 72px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #102321;
+  background: var(--nova-mint);
+  box-shadow: 0 0 0 1px rgba(172,232,208,.12), 0 7px 24px rgba(172,232,208,.13);
+  transform: translate(-50%,-50%);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play::before,
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play::after {
+  display: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play > .i,
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play.playing > .i {
+  width: 28px;
+  height: 28px;
+  color: #102321;
+  filter: none;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play:hover {
+  color: #071411;
+  background: #c0f4e2;
+  transform: translate(-50%,-50%) scale(1.045);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play:active {
+  transform: translate(-50%,-50%) scale(.96);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-scope-caption {
+  bottom: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-scope-caption span {
+  color: rgba(147,163,183,.76);
+}
+body.theme-orbit .home-wave.lunar-terminal-home .home-scope-caption b {
+  color: rgba(220,227,238,.88);
+}
+body.theme-orbit #app:has(.side-panel.open) .home-wave.lunar-terminal-home .home-wave-play {
+  top: 46%;
+  right: auto;
+  left: 50%;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  transform: translate(-50%,-50%);
+}
+body.theme-orbit #app:has(.side-panel.open) .home-wave.lunar-terminal-home .home-wave-play:hover {
+  transform: translate(-50%,-50%) scale(1.045);
+}
+
+@media (max-width: 1000px) {
+  body.theme-orbit .home-wave.lunar-terminal-home {
+    background-position: 58% 46%;
+  }
+  body.theme-orbit .home-wave.lunar-terminal-home .home-wave-play {
+    width: 64px;
+    height: 64px;
+  }
+}
+
+/* Только сцена галактик: кнопка находится левее системных Windows-кнопок. */
+body.wave-focus .wv-hero.galaxy-immersion .wv-focus-btn,
+.wv-hero.galaxy-immersion:fullscreen .wv-focus-btn {
+  right: 168px !important;
+}
+body.wave-focus .wv-hero.galaxy-immersion .wv-world-guide,
+body.wave-focus .wv-hero.galaxy-immersion .wv-focus-footer,
+.wv-hero.galaxy-immersion:fullscreen .wv-world-guide,
+.wv-hero.galaxy-immersion:fullscreen .wv-focus-footer {
+  display: none !important;
+}

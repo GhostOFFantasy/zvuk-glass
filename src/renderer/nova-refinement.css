@@ -178,12 +178,6 @@ body:not(.design-classic) .wv-genres .chip { border-radius:11px; }
   .pulse-difficulty button small { display: none; }
 }
 
-.pulse-controls:has(button[data-lane="4"]) { grid-template-columns: repeat(5, minmax(0, 1fr)) 100px; }
-.pulse-controls button:nth-child(5) kbd { color: #f2cf8b; }
-@media (max-width: 900px) {
-  .pulse-controls, .pulse-controls:has(button[data-lane="4"]) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .pulse-controls .pulse-pause { grid-column: 1 / -1; }
-}
 
 /* Полноэкранная орбитальная очередь: 13 визуальных позиций над списком любой длины. */
 body:not(.design-classic) .np { --cf: min(37vh, 26vw, 420px); }
@@ -295,6 +289,22 @@ body .np .np-source { left: 154px; right: 154px; }
 }
 body.reduce-motion .cf-item.cur .cf-art img { transition: none; }
 @media (prefers-reduced-motion: reduce) { .cf-item.cur .cf-art img { transition: none; } }
+
+/* Непрерывный ресайз окна: без догоняющих анимаций и дорогих полноэкранных blur-слоёв. */
+body.window-resizing *, body.window-resizing *::before, body.window-resizing *::after {
+  transition: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.window-resizing .np-art,
+body.window-resizing .viz-bg,
+body.window-resizing .bg-art { filter: none !important; opacity: .08 !important; }
+body.window-resizing .wv-aurora i { filter: none !important; animation: none !important; opacity: .08 !important; }
+body.window-resizing .np-flow::before { box-shadow: none !important; }
+body.window-resizing .cf-item.materializing .cf-art { animation: none !important; }
+body.window-resizing .cf-item.recycling .cf-art { filter: none !important; }
+body.window-resizing .liquid { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
 
 .liked-filter-empty { min-height: 150px; margin-top: 8px; }
 .liked-filter-empty[hidden] { display: none; }

@@ -1,28 +1,15 @@
-import { RhythmChart, DIFFICULTIES } from './rhythm-chart.js';
+import { RhythmChart, DIFFICULTIES, HIT_WINDOWS } from './rhythm-chart.js';
 
 const LANE_SETS = {
   4: { names: ['D', 'F', 'J', 'K'], codes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'] },
   5: { names: ['D', 'F', 'J', 'K', 'L'], codes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'] },
 };
 const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'expert'];
-const COLORS = ['#bcb2f4', '#ace8d0', '#f3b8cf', '#a8d9f5', '#f2cf8b'];
-let laneCount = 4;
-let laneNames = LANE_SETS[4].names;
-let laneCodes = LANE_SETS[4].codes;
-let LOOKAHEAD = 2.15;
-let WINDOWS = { perfect: .045, great: .085, good: .15 };
-let scoreScale = 1;
-const STYLES = [
-  { id: 'lunar', name: 'Лунная', hint: 'Базовый образ', color: '#a8d9f5', unlocked: () => true },
-  { id: 'signal', name: 'Сигнал', hint: 'Завершить первый трек', color: '#ace8d0', unlocked: (p) => p.clears.length >= 1 },
-  { id: 'neon', name: 'Неон', hint: 'Завершить три разных трека', color: '#bcb2f4', unlocked: (p) => p.clears.length >= 3 },
-  { id: 'impulse', name: 'Импульс', hint: 'Два трека с точностью от 80%', color: '#f2cf8b', unlocked: (p) => p.eighty.length >= 2 },
-  { id: 'resonance', name: 'Резонанс', hint: 'Точность от 90%', color: '#f3b8cf', unlocked: (p) => p.bestAccuracy >= 90 },
-  { id: 'eclipse', name: 'Полная серия', hint: 'Трек без пропусков', color: '#e9e6ff', unlocked: (p) => p.fullCombo },
-];
+const COLORS = ['#70f28b', '#ff667d', '#ffe066', '#55b9ff', '#ff9f43'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const $ = (root, key) => root.querySelector(`[data-pg="${key}"]`);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const FRAME_MS = 1000 / 60;
 
 function number(key, fallback, min, max) {
   try {
@@ -61,7 +48,7 @@ export function mountPulse(view) {
   let score = 0;
   let combo = 0;
   let maxCombo = 0;
-  let energy = 55;
+  let energy = 0;
   let judged = 0;
   let quality = 0;
   let perfect = 0;
@@ -73,18 +60,20 @@ export function mountPulse(view) {
   let holdTicks = 0;
   let lastJudge = null;
   let lastOffset = 0;
-  let unlockedNow = [];
   let difficulty = 'normal';
   try { difficulty = localStorage.getItem('zg.pulse.difficulty') || 'normal'; } catch {}
   if (!DIFFICULTIES[difficulty]) difficulty = 'normal';
+  let laneCount = 4;
+  let laneNames = LANE_SETS[4].names;
+  let laneCodes = LANE_SETS[4].codes;
+  let noteSpeed = number('zg.pulse.speed', 1.1, .7, 1.8);
+  let lookahead = 2.15 / noteSpeed;
   let overdriveUntil = 0;
-  let overdriveUsed = false;
+  let overdriveCapacity = 0;
+  let overdriveActivations = 0;
   let calibration = number('zg.pulse.offset', 0, -200, 200);
   let sfxEnabled = number('zg.pulse.sfx', 1, 0, 1) === 1;
   let progress = loadProgress();
-  let activeStyle = 'lunar';
-  try { activeStyle = localStorage.getItem('zg.nova.style') || 'lunar'; } catch {}
-  if (!STYLES.some((s) => s.id === activeStyle)) activeStyle = 'lunar';
   const pressed = new Set();
   const activeHolds = new Map();
   const pointerLanes = new Map();
@@ -93,53 +82,58 @@ export function mountPulse(view) {
   const analyzer = new RhythmChart();
   const reduced = () => document.body.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const track = Player.current;
+
   function applyDifficulty(id) {
     const level = DIFFICULTIES[id] || DIFFICULTIES.normal;
     laneCount = level.lanes;
     laneNames = LANE_SETS[laneCount].names;
     laneCodes = LANE_SETS[laneCount].codes;
-    LOOKAHEAD = level.lookahead;
-    WINDOWS = { ...level.windows };
-    scoreScale = level.score;
     overdriveUntil = 0;
-    overdriveUsed = false;
+    overdriveCapacity = 0;
   }
   applyDifficulty(difficulty);
 
-  view.innerHTML = `<section class="pulse-shell sync-shell" data-state="title">
-    <header class="pulse-head"><div><span class="pulse-kicker">NOVA / МУЗЫКАЛЬНЫЙ ПУЛЬТ</span><h1>NOVA: Синхронизация</h1></div><div class="pulse-head-status"><i></i><span>Ноты следуют аудиопотоку</span></div></header>
+  view.innerHTML = `<section class="pulse-shell sync-shell" data-state="title" style="--lane-count:${laneCount}">
+    <header class="pulse-head"><div><span class="pulse-kicker">ГЛАВНАЯ СЦЕНА · SOLO</span><h1>Синхронизация</h1></div><div class="pulse-head-status"><i></i><span>Единый отклик · сложность меняет чарт</span></div></header>
     <div class="pulse-layout">
-      <section class="pulse-stage sync-stage" aria-label="Четыре дорожки ритм-игры">
-        <canvas class="pulse-canvas sync-canvas" tabindex="0" aria-label="Нажимайте ${laneNames.join(' ')} в момент пересечения нот с линией. Длинные ноты удерживайте."></canvas>
-        <div class="pulse-hud"><div><small>СЧЁТ</small><b data-pg="score">0</b></div><div><small>СЕРИЯ</small><b data-pg="combo">×0</b></div><div class="pulse-energy"><small>СИНХРОНИЗАЦИЯ <output data-pg="energy">55%</output><output class="sync-overdrive" data-pg="overdrive"></output></small><span role="progressbar" aria-label="Синхронизация" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" data-pg="energyMeter"><i data-pg="energyBar"></i></span></div></div>
+      <section class="pulse-stage sync-stage" aria-label="Сцена ритм-игры">
+        <canvas class="pulse-canvas sync-canvas" tabindex="0" aria-label="Нажимайте ${laneNames.join(' ')} в момент пересечения нот с линией. Длинные ноты удерживайте. Пробел активирует Overdrive."></canvas>
+        <div class="sync-now"><img data-pg="cover" alt=""><span><b data-pg="track">${track ? esc(track.title) : 'Трек не выбран'}</b><small data-pg="artist">${track ? esc(artistsText(track.artists)) : 'Выберите музыку'}</small></span></div>
+        <div class="pulse-hud">
+          <div class="sync-score-block"><div class="sync-stars" data-pg="stars" aria-label="0 из 5 звёзд"></div><small>СЧЁТ</small><b data-pg="score">0</b></div>
+          <div class="pulse-energy"><small data-pg="multiplier" data-multiplier="1">×1</small><span role="progressbar" aria-label="Заряд Overdrive" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-pg="energyMeter"><i data-pg="energyBar"></i></span><output data-pg="overdrive">OVERDRIVE</output></div>
+          <div class="sync-run-stats"><div><small>ТОЧНОСТЬ</small><b data-pg="accuracy">—</b></div><div><small>СЕРИЯ</small><b data-pg="combo">0</b></div></div>
+        </div>
         <div class="sync-judgement" data-pg="judgement" aria-live="polite"></div>
-        <div class="sync-chart-info" data-pg="chartInfo">Музыка → чарт → ваши нажатия</div>
+        <div class="sync-chart-info" data-pg="chartInfo">Ноты строятся из атак музыкального потока</div>
         <div class="pulse-overlay" data-pg="overlay"></div>
       </section>
       <aside class="pulse-side">
-        <section class="pulse-track"><span class="pulse-side-label">ТЕКУЩИЙ ТРЕК</span><div><img data-pg="cover" alt=""><span><b data-pg="track">${track ? esc(track.title) : 'Трек не выбран'}</b><small data-pg="artist">${track ? esc(artistsText(track.artists)) : 'Запустите музыку перед игрой'}</small></span></div></section>
-        <section class="pulse-nova"><div class="pulse-nova-orbit"></div><span class="pulse-nova-mark" data-nova-pose></span><div><b>Нова · координатор</b><p data-pg="nova">Четыре клавиши, одна музыкальная линия. Начнём?</p></div></section>
-        <section class="pulse-stats"><div><small>ТОЧНОСТЬ</small><b data-pg="accuracy">—</b></div><div><small>ЛУЧШАЯ СЕРИЯ</small><b data-pg="bestCombo">×${progress.bestCombo}</b></div><div><small>ЗАВЕРШЕНО</small><b data-pg="clears">${progress.clears.length}</b></div></section>
-        <section class="sync-wardrobe"><div class="sync-wardrobe-head"><span class="pulse-side-label">СТИЛИ НОВЫ</span><small data-pg="styleCount"></small></div><div class="sync-styles" data-pg="styles"></div></section>
-        <section class="pulse-difficulty"><span class="pulse-side-label">СЛОЖНОСТЬ</span><div data-pg="difficulties">${DIFFICULTY_ORDER.map((id) => `<button data-difficulty="${id}" aria-pressed="${id === difficulty}">${DIFFICULTIES[id].label}<small>${DIFFICULTIES[id].lanes === 5 ? '5 клавиш' : '4 клавиши'}</small></button>`).join('')}</div></section>
-        <section class="pulse-settings"><label><span>Калибровка ввода <output data-pg="offset">${calibration} мс</output></span><input data-pg="calibration" aria-label="Калибровка игрового тайминга" type="range" min="-200" max="200" step="5" value="${calibration}"></label><button class="pulse-sfx" data-pg-action="sfx" aria-pressed="${sfxEnabled}"><span>Звук попаданий</span><i></i></button><small>Окна точности зависят от уровня · вывод звука учитывается автоматически</small></section>
-        <div class="pulse-diagnostics" data-pg="diagnostics">Аудиочасы · не зависят от FPS</div>
+        <section class="pulse-track"><span class="pulse-side-label">ВЫСТУПЛЕНИЕ</span><div><img data-pg="sideCover" alt=""><span><b data-pg="sideTrack">${track ? esc(track.title) : 'Трек не выбран'}</b><small data-pg="sideArtist">${track ? esc(artistsText(track.artists)) : 'Запустите музыку перед игрой'}</small></span></div></section>
+        <section class="pulse-difficulty"><span class="pulse-side-label">СЛОЖНОСТЬ</span><div data-pg="difficulties">${DIFFICULTY_ORDER.map((id) => `<button data-difficulty="${id}" aria-pressed="${id === difficulty}"><span>${DIFFICULTIES[id].label}</span><small>${DIFFICULTIES[id].lanes === 5 ? '5 клавиш · максимум' : '4 клавиши'}</small></button>`).join('')}</div></section>
+        <section class="pulse-stats"><div><small>РЕКОРД</small><b data-pg="bestScore">${progress.bestScore.toLocaleString('ru-RU')}</b></div><div><small>СЕРИЯ</small><b data-pg="bestCombo">${progress.bestCombo}</b></div><div><small>ПРОЙДЕНО</small><b data-pg="clears">${progress.clears.length}</b></div></section>
+        <section class="pulse-settings">
+          <label><span>Скорость нот <output data-pg="speed">${noteSpeed.toFixed(2)}×</output></span><input data-pg="noteSpeed" aria-label="Скорость движения нот" type="range" min="0.7" max="1.8" step="0.05" value="${noteSpeed}"></label>
+          <label><span>Калибровка <output data-pg="offset">${calibration} мс</output></span><input data-pg="calibration" aria-label="Калибровка игрового тайминга" type="range" min="-200" max="200" step="5" value="${calibration}"></label>
+          <button class="pulse-sfx" data-pg-action="sfx" aria-pressed="${sfxEnabled}"><span>Звук попаданий</span><i></i></button>
+          <small>Скорость и сложность не меняют окна попадания. Звуковая задержка учитывается автоматически.</small>
+        </section>
+        <div class="pulse-diagnostics" data-pg="diagnostics">Аудиочасы · до 60 FPS</div>
       </aside>
     </div>
-    <footer class="pulse-controls sync-controls">${laneNames.map((key, i) => `<button data-lane="${i}" aria-label="Дорожка ${key}"><kbd>${key}</kbd><span>${i === 0 ? 'ЛЕВЫЙ' : i === laneCount - 1 ? 'ПРАВЫЙ' : 'ЦЕНТР'}</span></button>`).join('')}<button class="pulse-pause" data-pg-action="pause" title="Пауза (P)">${icon('pause')}<span>Пауза</span></button></footer>
+    <footer class="pulse-controls sync-controls"></footer>
   </section>`;
 
   const root = view.querySelector('.pulse-shell');
   const stage = root.querySelector('.pulse-stage');
   const canvas = root.querySelector('canvas');
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d', { alpha: false });
   const overlay = $(root, 'overlay');
-  const stars = Array.from({ length: 54 }, (_, i) => ({ x: ((i * 73) % 101) / 101, y: ((i * 37) % 97) / 97, a: .12 + (i % 5) * .06 }));
   let width = 1;
   let height = 1;
   let dpr = 1;
-  let pose = '';
   let lastFrame = performance.now();
+  let nextFrameAt = 0;
   let fps = 60;
   let fpsFrames = 0;
   let fpsAt = performance.now();
@@ -162,99 +156,93 @@ export function mountPulse(view) {
     const el = element(key);
     if (el && el.textContent !== String(value)) el.textContent = value;
   }
-
   function accuracy() { return judged ? Math.round(quality / judged * 1000) / 10 : 0; }
+  function starCount() {
+    const target = chart?.targetScore || Math.max(1, notes.length * 3000);
+    const ratio = score / target;
+    const thresholds = [.08, .25, .45, .68, .88];
+    return thresholds.filter((threshold) => ratio >= threshold).length;
+  }
+  function baseMultiplier() { return Math.min(4, 1 + Math.floor(combo / 10)); }
+  function multiplier() { return baseMultiplier() * (overdriveUntil > rawTime() ? 2 : 1); }
   function outputLatency() {
     const value = Number(AudioFX.ctx?.outputLatency);
     return Number.isFinite(value) && value > 0 ? Math.min(.5, value) : 0;
   }
-  // Элементные часы минус аппаратная задержка вывода: ноты совпадают со слышимой долей.
   function rawTime() { return Math.max(0, (Player.audio.currentTime || 0) - outputLatency()); }
   function clock() { return rawTime() + calibration / 1000; }
-  function setPose(next) {
-    if (pose === next) return;
-    pose = next;
-    const el = root.querySelector('[data-nova-pose]');
-    if (el) el.dataset.localPose = next;
-    Nova.renderPose?.();
-  }
-
-  function unlocked(style) { return style.unlocked(progress); }
-  function chooseStyle(id) {
-    const style = STYLES.find((item) => item.id === id);
-    if (!style || !unlocked(style)) return false;
-    activeStyle = id;
-    Nova.setStyle?.(id);
-    renderStyles();
-    text('nova', `Стиль «${style.name}» активен. Нова сменила костюм, позы и орбитальное свечение.`);
-    return true;
-  }
-
-  function renderStyles() {
-    const available = STYLES.filter(unlocked);
-    text('styleCount', `${available.length} / ${STYLES.length}`);
-    $(root, 'styles').innerHTML = STYLES.map((style) => {
-      const open = unlocked(style);
-      return `<button class="sync-style${activeStyle === style.id ? ' on' : ''}" data-style="${style.id}" style="--style-color:${style.color}" aria-pressed="${activeStyle === style.id}" ${open ? '' : 'disabled'} title="${esc(style.hint)}"><span class="sync-style-art"><img src="assets/nova/styles/${style.id}/concept.webp" alt="" loading="lazy"></span><span><b>${style.name}</b><small>${open ? style.hint : icon('lock') + style.hint}</small></span>${activeStyle === style.id ? icon('check') : ''}</button>`;
-    }).join('');
-    root.dataset.novaStyle = activeStyle;
-  }
 
   function updateTrack() {
     const current = Player.current;
-    text('track', current?.title || 'Трек не выбран');
-    text('artist', current ? artistsText(current.artists) : 'Запустите музыку перед игрой');
+    const title = current?.title || 'Трек не выбран';
+    const artist = current ? artistsText(current.artists) : 'Запустите музыку перед игрой';
+    text('track', title); text('sideTrack', title);
+    text('artist', artist); text('sideArtist', artist);
     const src = current && typeof cover === 'function' ? cover(current, 300) : '';
-    const image = $(root, 'cover');
-    if (image.getAttribute('src') !== src) src ? image.src = src : image.removeAttribute('src');
+    for (const key of ['cover', 'sideCover']) {
+      const image = element(key);
+      if (image && image.getAttribute('src') !== src) src ? image.src = src : image.removeAttribute('src');
+    }
   }
 
   function updateHud() {
     text('score', Math.round(score).toLocaleString('ru-RU'));
-    text('combo', `×${combo}`);
+    text('combo', combo);
     text('accuracy', judged ? `${accuracy().toLocaleString('ru-RU')}%` : '—');
-    text('energy', `${Math.round(energy)}%`);
-    text('bestCombo', `×${Math.max(maxCombo, progress.bestCombo)}`);
+    text('bestCombo', Math.max(maxCombo, progress.bestCombo));
+    text('bestScore', Math.max(progress.bestScore, Math.round(score)).toLocaleString('ru-RU'));
     text('clears', progress.clears.length);
+    const stars = starCount();
+    const starEl = element('stars');
+    if (starEl && starEl.dataset.value !== String(stars)) {
+      starEl.dataset.value = String(stars);
+      starEl.setAttribute('aria-label', `${stars} из 5 звёзд`);
+      starEl.innerHTML = Array.from({ length: 5 }, (_, index) => `<span class="${index < stars ? 'earned' : ''}">★</span>`).join('');
+    }
     const meter = element('energyMeter');
-    if (meter && meter.getAttribute('aria-valuenow') !== String(Math.round(energy))) meter.setAttribute('aria-valuenow', String(Math.round(energy)));
+    if (meter) {
+      meter.setAttribute('aria-valuenow', String(Math.round(energy)));
+      meter.setAttribute('aria-label', overdriveUntil > rawTime() ? 'Overdrive активен' : 'Заряд Overdrive');
+    }
     const bar = element('energyBar');
-    if (bar && bar.style.width !== `${energy}%`) bar.style.width = `${energy}%`;
-    root.classList.toggle('is-low-energy', energy < 25);
+    if (bar) bar.style.width = `${clamp(energy, 0, 100)}%`;
     const overdriving = overdriveUntil > rawTime();
-    const multiplier = overdriving ? '2' : String(Math.min(6, 1 + Math.floor(combo / 10)));
-    const energyElement = element('energy');
-    if (energyElement?.parentElement.dataset.multiplier !== multiplier) energyElement.parentElement.dataset.multiplier = multiplier;
+    const mult = multiplier();
+    const multEl = element('multiplier');
+    if (multEl) multEl.textContent = `×${mult}`;
     root.classList.toggle('is-overdrive', overdriving);
-    text('overdrive', overdriving ? `OVERDRIVE ×2 · ${Math.max(1, Math.ceil(overdriveUntil - rawTime()))} с` : '');
+    root.classList.toggle('overdrive-ready', !overdriving && energy >= 50);
+    text('overdrive', overdriving ? `OVERDRIVE · ${Math.max(1, Math.ceil(overdriveUntil - rawTime()))} с` : energy >= 50 ? 'ПРОБЕЛ · OVERDRIVE' : 'ЗАРЯД OVERDRIVE');
+    const odButton = root.querySelector('[data-pg-action="overdrive"]');
+    if (odButton) {
+      odButton.disabled = state !== 'play' || overdriving || energy < 50;
+      odButton.classList.toggle('ready', state === 'play' && !overdriving && energy >= 50);
+    }
     root.dataset.difficulty = difficulty;
     difficultyButtons.forEach((button) => {
-      const value = String(button.dataset.difficulty === difficulty);
-      if (button.getAttribute('aria-pressed') !== value) button.setAttribute('aria-pressed', value);
+      button.setAttribute('aria-pressed', String(button.dataset.difficulty === difficulty));
+      button.disabled = !['title', 'result'].includes(state);
     });
-    if (chart) text('chartInfo', `${DIFFICULTIES[difficulty].label} · ${chart.notes.length} нот · ${chart.onsets} атак · ≈ ${chart.bpm} BPM · −${Math.round(outputLatency() * 1000)} мс вывод`);
-    const next = nextNote();
+    if (chart) text('chartInfo', `${DIFFICULTIES[difficulty].label} · ${chart.notes.length} нот · ${chart.bpm} BPM · ${noteSpeed.toFixed(2)}×`);
     if (state === 'play') {
-      const diagnostics = element('diagnostics');
-      const value = `${fps} FPS · ${next ? `следующая ${laneNames[next.lane]} · ${Math.max(0, next.time - rawTime()).toFixed(2)} с` : 'финиш'} · ${chart?.method || 'чарт'}`;
-      if (diagnostics && diagnostics.textContent !== value) diagnostics.textContent = value;
+      const next = nextNote();
+      text('diagnostics', `${fps} FPS · ${next ? `следующая ${laneNames[next.lane]} · ${Math.max(0, next.time - rawTime()).toFixed(2)} с` : 'финиш'} · аудиочасы`);
     }
   }
 
   function resetStats() {
     noteCursor = 0;
     score = combo = maxCombo = judged = quality = perfect = great = good = misses = hits = holds = holdTicks = 0;
-    energy = 55;
+    energy = 0;
     lastJudge = null;
     lastOffset = 0;
-    unlockedNow = [];
     overdriveUntil = 0;
-    overdriveUsed = false;
+    overdriveCapacity = 0;
+    overdriveActivations = 0;
     pressed.clear();
     activeHolds.clear();
     effects.length = 0;
-    if (chart) notes = chart.notes.map((note) => ({ ...note, state: 'pending', judgement: null }));
-    else notes = [];
+    notes = chart ? chart.notes.map((note) => ({ ...note, state: 'pending', judgement: null, ticks: 0 })) : [];
     delete root.dataset.result;
     updateHud();
   }
@@ -264,36 +252,32 @@ export function mountPulse(view) {
     root.dataset.state = next;
     for (const button of root.querySelectorAll('[data-lane]')) button.disabled = next !== 'play';
     const pause = root.querySelector('[data-pg-action="pause"]');
-    pause.disabled = !['play', 'countdown', 'pause'].includes(next);
-    pause.querySelector('span').textContent = next === 'pause' ? 'Далее' : 'Пауза';
+    if (pause) {
+      pause.disabled = !['play', 'countdown', 'pause'].includes(next);
+      pause.querySelector('span').textContent = next === 'pause' ? 'Далее' : 'Пауза';
+    }
     if (next === 'title') {
-      setPose('idle');
-      overlay.innerHTML = `<div class="pulse-dialog"><span class="pulse-kicker">ПЕСНЯ СТАНОВИТСЯ ЧАРТОМ</span><h2>Поймайте<br>ритм вместе</h2><p>Нажимайте <b>${laneNames.join(' ')}</b>, когда ноты коснутся световой линии. Длинные лучи удерживайте до конца. Точность оценивается по времени самой песни.</p>${Player.current ? '<button class="pulse-primary" data-pg-action="start">Синхронизировать</button>' : '<button class="pulse-primary" data-pg-action="music">Сначала выбрать музыку</button>'}<small>Короткие ноты и удержания · P — пауза · стили открываются за прохождение</small></div>`;
+      overlay.innerHTML = `<div class="pulse-dialog"><span class="pulse-kicker">ВАШ ВЫХОД НА СЦЕНУ</span><h2>Поймайте ритм.<br>Зажгите зал.</h2><p>Нажимайте <b>${laneNames.join(' ')}</b>, когда нота коснётся круглого рецептора. Длинные ноты удерживайте. Светлые фразы заряжают Overdrive.</p>${Player.current ? '<button class="pulse-primary" data-pg-action="start">Начать выступление</button>' : '<button class="pulse-primary" data-pg-action="music">Сначала выбрать музыку</button>'}<small>Сложность выбирается справа · Enter — старт · P — пауза</small></div>`;
     } else if (next === 'prepare') {
-      setPose('listening');
-      overlay.innerHTML = '<div class="pulse-dialog compact"><span class="pulse-kicker">АНАЛИЗ АУДИОПОТОКА</span><h2>Слушаю вперёд</h2><p data-pg="prepareText">Читаю аудиопоток</p><div class="sync-prepare-meter"><i data-pg="prepareBar"></i></div><small>Атаки, бас и частоты превращаются в ноты до начала игры.</small></div>';
+      overlay.innerHTML = '<div class="pulse-dialog compact"><span class="pulse-kicker">ГОТОВИМ ВАШ ЧАРТ</span><h2>Слушаем трек</h2><p data-pg="prepareText">Читаем аудиопоток</p><div class="sync-prepare-meter"><i data-pg="prepareBar"></i></div><small>Атаки и ритм превращаются в ноты до начала выступления.</small></div>';
     } else if (next === 'countdown') {
-      setPose('listening');
       countdownValue = 0;
-      overlay.innerHTML = `<div class="pulse-countdown"><small>СИНХРОНИЗАЦИЯ</small><b data-pg="count">3</b><span>${laneNames.join(' ')} — нажатие · длинный луч — удержание</span></div>`;
+      overlay.innerHTML = `<div class="pulse-countdown"><small>ПРИГОТОВЬТЕСЬ</small><b data-pg="count">3</b><span>${laneNames.join(' ')} · длинную ноту удерживайте · Space — Overdrive</span></div>`;
     } else if (next === 'play') overlay.innerHTML = '';
     else if (next === 'pause') {
-      setPose('pause');
-      overlay.innerHTML = '<div class="pulse-dialog compact"><span class="pulse-kicker">АУДИОЧАСЫ ОСТАНОВЛЕНЫ</span><h2>Пауза</h2><p>Музыка, ноты и удержания остановлены в одной точке.</p><button class="pulse-primary" data-pg-action="resume">Продолжить</button><button class="pulse-secondary" data-pg-action="restart">Начать заново</button><button class="pulse-secondary" data-pg-action="title">Вернуться к описанию</button></div>';
+      overlay.innerHTML = '<div class="pulse-dialog compact"><span class="pulse-kicker">ВЫСТУПЛЕНИЕ ПРИОСТАНОВЛЕНО</span><h2>Пауза</h2><p>Музыка и ноты остановлены в одной точке.</p><button class="pulse-primary" data-pg-action="resume">Продолжить</button><button class="pulse-secondary" data-pg-action="restart">Начать заново</button><button class="pulse-secondary" data-pg-action="title">Сменить сложность</button></div>';
     } else if (next === 'result') {
-      const won = root.dataset.result === 'complete';
-      setPose(won ? 'delighted' : 'help');
-      const unlockHtml = unlockedNow.length ? `<div class="sync-unlocks">Открыто: ${unlockedNow.map((id) => `<b>${STYLES.find((s) => s.id === id).name}</b>`).join('')}</div>` : '';
-      overlay.innerHTML = `<div class="pulse-dialog result"><span class="pulse-kicker">${won ? 'ТРЕК СИНХРОНИЗИРОВАН' : 'СИНХРОНИЗАЦИЯ ПОТЕРЯНА'}</span><h2>${won ? 'Ритм пойман' : 'Ещё одна попытка'}</h2><div class="pulse-result-score">${Math.round(score).toLocaleString('ru-RU')}<small>ОЧКОВ</small></div><p>Точность ${accuracy().toLocaleString('ru-RU')}% · лучшая серия ×${maxCombo}<br>Идеально ${perfect} · точно ${great} · хорошо ${good} · пропуски ${misses}</p>${unlockHtml}<button class="pulse-primary" data-pg-action="restart">Ещё раз</button><button class="pulse-secondary" data-pg-action="title">К описанию и стилям</button></div>`;
+      const stars = starCount();
+      overlay.innerHTML = `<div class="pulse-dialog result"><span class="pulse-kicker">ВЫСТУПЛЕНИЕ ЗАВЕРШЕНО</span><div class="sync-result-stars">${Array.from({ length: 5 }, (_, index) => `<span class="${index < stars ? 'earned' : ''}">★</span>`).join('')}</div><h2>${stars === 5 ? 'Блестяще!' : stars >= 3 ? 'Отличное шоу' : 'Ещё один дубль'}</h2><div class="pulse-result-score">${Math.round(score).toLocaleString('ru-RU')}<small>ОЧКОВ</small></div><p>Точность ${accuracy().toLocaleString('ru-RU')}% · лучшая серия ${maxCombo}<br>Perfect ${perfect} · Great ${great} · Good ${good} · Miss ${misses}</p><button class="pulse-primary" data-pg-action="restart">Сыграть ещё раз</button><button class="pulse-secondary" data-pg-action="title">Сменить сложность</button></div>`;
     }
     for (const button of overlay.querySelectorAll('[data-pg-action]')) {
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        onClick(event);
-      });
+      button.addEventListener('click', (event) => { event.stopPropagation(); onClick(event); });
     }
     updateHud();
-    if (next !== 'pause') startLoop();
+    if (next === 'pause') {
+      pauseDrawTime = clock();
+      draw(performance.now());
+    } else startLoop();
   }
 
   async function prepare() {
@@ -319,6 +303,7 @@ export function mountPulse(view) {
     return promise;
   }
 
+  let activeTrackId = String(track?.id || '');
   async function begin() {
     if (destroyed || ['prepare', 'countdown'].includes(state)) return false;
     if (!Player.current) { toast('Сначала включите трек', { iconName: 'note' }); return false; }
@@ -340,18 +325,17 @@ export function mountPulse(view) {
       countdownEnd = performance.now() + 3000;
       setState('countdown');
       AudioFX.ctx?.resume().catch(() => {});
-      text('nova', 'Чарт готов. Слушайте атаку и встречайте ноту на нижней линии.');
-      Nova.game?.('start');
       return true;
     } catch (error) {
       if (destroyed || token !== session) return false;
       setState('title');
-      text('nova', error.message || 'Не удалось прочитать этот аудиопоток.');
       toast(error.message || 'Не удалось построить чарт', { error: true });
       return false;
     }
   }
 
+  let pausedFrom = 'play';
+  let countdownRemaining = 0;
   function pause(pauseAudio = true) {
     if (!['play', 'countdown'].includes(state)) return false;
     pausedFrom = state;
@@ -359,13 +343,8 @@ export function mountPulse(view) {
     clearInput();
     setState('pause');
     if (pauseAudio) Player.pause();
-    text('nova', 'Остановила музыку и чарт в одной точке. Продолжим с этой же ноты.');
-    Nova.game?.('pause');
     return true;
   }
-  let pausedFrom = 'play';
-  let countdownRemaining = 0;
-
   function resume() {
     if (state !== 'pause' || destroyed) return false;
     if (pausedFrom === 'countdown') {
@@ -377,15 +356,13 @@ export function mountPulse(view) {
       Player.play();
     }
     lastFrame = performance.now();
+    nextFrameAt = 0;
     AudioFX.ctx?.resume().catch(() => {});
-    text('nova', 'Продолжаем. Музыкальные часы снова ведут ноты.');
     startLoop();
     return true;
   }
-
   function finish(completed = true) {
     if (destroyed || state === 'result') return false;
-    const before = { ...progress, clears: [...progress.clears], eighty: [...progress.eighty] };
     clearInput();
     root.dataset.result = completed ? 'complete' : 'interrupted';
     if (completed) {
@@ -393,18 +370,14 @@ export function mountPulse(view) {
       if (!progress.clears.includes(id)) progress.clears.push(id);
       if (accuracy() >= 80 && !progress.eighty.includes(id)) progress.eighty.push(id);
       progress.bestAccuracy = Math.max(progress.bestAccuracy, accuracy());
-      progress.fullCombo ||= judged === notes.length && notes.length > 0 && misses === 0;
+      progress.fullCombo ||= judged > 0 && misses === 0 && notes.every((note) => ['hit', 'skipped'].includes(note.state));
     }
     progress.bestScore = Math.max(progress.bestScore, Math.round(score));
     progress.bestCombo = Math.max(progress.bestCombo, maxCombo);
-    unlockedNow = STYLES.filter((style) => unlocked(style) && !style.unlocked(before)).map((style) => style.id);
     try { localStorage.setItem('zg.sync.progress.v1', JSON.stringify(progress)); } catch {}
-    renderStyles();
     setState('result');
     Player.pause();
     tone(completed ? 'complete' : 'miss');
-    text('nova', completed ? 'Трек завершён. Новые орбитальные стили уже ждут в вашей коллекции.' : 'Связь сбилась. Попробуйте ещё раз — спокойный темп поможет поймать серию.');
-    Nova.game?.('result', { score, combo: maxCombo });
     return true;
   }
 
@@ -419,6 +392,19 @@ export function mountPulse(view) {
     return null;
   }
 
+  function activateOverdrive(forcedTime = null) {
+    const time = forcedTime == null ? rawTime() : forcedTime;
+    if (state !== 'play' || energy < 50 || overdriveUntil > time) return false;
+    overdriveCapacity = energy;
+    overdriveUntil = time + 10;
+    overdriveActivations++;
+    lastJudge = 'overdrive';
+    effects.push({ lane: -1, at: performance.now(), kind: 'overdrive' });
+    tone('overdrive');
+    updateHud();
+    return true;
+  }
+
   function judge(note, kind, offset) {
     const weight = kind === 'perfect' ? 1 : kind === 'great' ? .85 : .6;
     judged++;
@@ -429,14 +415,9 @@ export function mountPulse(view) {
     else good++;
     combo++;
     maxCombo = Math.max(maxCombo, combo);
-    energy = clamp(energy + (kind === 'perfect' ? 1.5 : 1), 0, 100);
-    if (!overdriveUsed && energy >= 100 && combo >= 10) {
-      overdriveUntil = rawTime() + 8;
-      overdriveUsed = true;
-      energy = 70;
-    }
-    const multiplier = overdriveUntil > rawTime() ? 2 : 1;
-    score += Math.round((kind === 'perfect' ? 1000 : kind === 'great' ? 700 : 400) * (1 + Math.min(2, combo / 40)) * scoreScale * multiplier);
+    if (note.overdrive && overdriveUntil <= rawTime()) energy = clamp(energy + 20, 0, 100);
+    const base = kind === 'perfect' ? 1000 : kind === 'great' ? 700 : 400;
+    score += Math.round(base * baseMultiplier() * (overdriveUntil > rawTime() ? 2 : 1));
     note.judgement = kind;
     lastJudge = kind;
     lastOffset = offset;
@@ -444,11 +425,6 @@ export function mountPulse(view) {
     if (note.duration) { activeHolds.set(note.lane, note); holds++; }
     effects.push({ lane: note.lane, at: performance.now(), kind });
     tone(kind);
-    if ([10, 25, 50, 100].includes(combo)) {
-      setPose('delighted');
-      text('nova', `Серия ×${combo}. Вы с музыкой на одной частоте!`);
-      Nova.game?.('combo', { combo });
-    } else if (combo === 1) setPose('listening');
   }
 
   function miss(note, broken = false) {
@@ -456,16 +432,13 @@ export function mountPulse(view) {
     note.state = 'miss';
     note.judgement = broken ? 'broken' : 'miss';
     activeHolds.delete(note.lane);
-    judged++;
+    if (!broken) judged++;
+    else quality = Math.max(0, quality - .4);
     misses++;
     combo = 0;
-    energy = clamp(energy - (broken ? 5 : 7), 0, 100);
     lastJudge = broken ? 'broken' : 'miss';
     lastOffset = 0;
-    setPose('help');
-    text('nova', broken ? 'Длинный луч оборвался. Удерживайте клавишу до самого конца.' : 'Немного мимо. Смотрите на линию и слушайте следующую атаку.');
     tone('miss');
-    if (energy <= 0) finish(false);
   }
 
   function press(lane, forcedTime = null) {
@@ -474,7 +447,7 @@ export function mountPulse(view) {
     const time = forcedTime == null ? clock() : forcedTime;
     const suspended = notes.find((note) => note.lane === lane && note.state === 'holding');
     if (suspended) {
-      if (time <= suspended.time + suspended.duration + WINDOWS.good) {
+      if (time <= suspended.time + suspended.duration + HIT_WINDOWS.good) {
         activeHolds.set(lane, suspended);
         lastJudge = 'hold';
         return true;
@@ -488,30 +461,26 @@ export function mountPulse(view) {
       const note = notes[i];
       if (note.lane !== lane || note.state !== 'pending') continue;
       const delta = time - note.time;
-      if (Math.abs(delta) <= WINDOWS.good && Math.abs(delta) < distance) { target = note; distance = Math.abs(delta); }
-      if (note.time > time + WINDOWS.good) break;
+      if (Math.abs(delta) <= HIT_WINDOWS.good && Math.abs(delta) < distance) { target = note; distance = Math.abs(delta); }
+      if (note.time > time + HIT_WINDOWS.good) break;
     }
     if (!target) { judgeEmpty(lane); return false; }
     const offset = time - target.time;
-    const kind = distance <= WINDOWS.perfect ? 'perfect' : distance <= WINDOWS.great ? 'great' : 'good';
+    const kind = distance <= HIT_WINDOWS.perfect ? 'perfect' : distance <= HIT_WINDOWS.great ? 'great' : 'good';
     judge(target, kind, offset);
     return true;
   }
 
   function judgeEmpty(lane) {
     combo = 0;
-    energy = clamp(energy - 1.2, 0, 100);
     lastJudge = 'empty';
     effects.push({ lane, at: performance.now(), kind: 'empty' });
-    if (energy <= 0) finish(false);
   }
-
   function release(lane) {
     pressed.delete(lane);
     const note = activeHolds.get(lane);
-    if (note && clock() < note.time + note.duration - WINDOWS.good) miss(note, true);
+    if (note && clock() < note.time + note.duration - HIT_WINDOWS.good) miss(note, true);
   }
-
   function clearInput() {
     pressed.clear();
     activeHolds.clear();
@@ -521,28 +490,33 @@ export function mountPulse(view) {
 
   function update(time) {
     if (state !== 'play') return;
-    if (overdriveUntil && time >= overdriveUntil) overdriveUntil = 0;
+    if (overdriveUntil) {
+      if (time >= overdriveUntil) { overdriveUntil = 0; overdriveCapacity = 0; energy = 0; }
+      else energy = overdriveCapacity * clamp((overdriveUntil - time) / 10, 0, 1);
+    }
     advanceNoteCursor();
     for (let i = noteCursor; i < notes.length; i++) {
       const note = notes[i];
-      if (note.state === 'pending' && note.time > time + WINDOWS.good) break;
-      if (note.state === 'pending' && time > note.time + WINDOWS.good) miss(note);
-      if (state !== 'play') return;
+      if (note.state === 'pending' && note.time > time + HIT_WINDOWS.good) break;
+      if (note.state === 'pending' && time > note.time + HIT_WINDOWS.good) miss(note);
       if (note.state === 'holding') {
         const end = note.time + note.duration;
         if (!activeHolds.has(note.lane)) {
-          if (time > end + WINDOWS.good) miss(note, true);
+          if (time > end + HIT_WINDOWS.good) miss(note, true);
           continue;
         }
         if (time >= end) {
           note.state = 'hit';
           activeHolds.delete(note.lane);
-          score += 350 + Math.round(note.duration * 300);
-          energy = clamp(energy + 2, 0, 100);
+          score += Math.round((350 + note.duration * 300) * multiplier());
           lastJudge = 'hold';
         } else {
           const tick = Math.floor(clamp((time - note.time) / note.duration, 0, 1) * 10);
-          if (tick > (note.ticks || 0)) { score += (tick - (note.ticks || 0)) * 30; holdTicks += tick - (note.ticks || 0); note.ticks = tick; }
+          if (tick > (note.ticks || 0)) {
+            score += (tick - (note.ticks || 0)) * 30 * multiplier();
+            holdTicks += tick - (note.ticks || 0);
+            note.ticks = tick;
+          }
         }
       }
     }
@@ -560,13 +534,13 @@ export function mountPulse(view) {
     const oscillator = ctx.createOscillator();
     const gain = ctx.createGain();
     const at = ctx.currentTime;
-    const frequency = { perfect: 880, great: 660, good: 520, miss: 120, complete: 740 }[kind] || 420;
+    const frequency = { perfect: 880, great: 660, good: 520, miss: 120, complete: 740, overdrive: 440 }[kind] || 420;
     oscillator.type = kind === 'miss' ? 'triangle' : 'sine';
     oscillator.frequency.setValueAtTime(frequency, at);
-    if (kind === 'complete') oscillator.frequency.exponentialRampToValueAtTime(1100, at + .25);
+    if (kind === 'complete' || kind === 'overdrive') oscillator.frequency.exponentialRampToValueAtTime(kind === 'overdrive' ? 880 : 1100, at + .25);
     gain.gain.setValueAtTime(.0001, at);
-    gain.gain.exponentialRampToValueAtTime(kind === 'miss' ? .012 : .018, at + .008);
-    gain.gain.exponentialRampToValueAtTime(.0001, at + (kind === 'complete' ? .32 : .09));
+    gain.gain.exponentialRampToValueAtTime(kind === 'miss' ? .009 : .014, at + .008);
+    gain.gain.exponentialRampToValueAtTime(.0001, at + (kind === 'complete' || kind === 'overdrive' ? .32 : .07));
     oscillator.connect(gain).connect(ctx.destination);
     voices.add(oscillator);
     oscillator.onended = () => { voices.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
@@ -575,153 +549,192 @@ export function mountPulse(view) {
   }
 
   const staticLayer = document.createElement('canvas');
-  const staticContext = staticLayer.getContext('2d');
+  const staticContext = staticLayer.getContext('2d', { alpha: false });
   let staticBuilds = 0;
+  function geometry() {
+    const laneWidth = Math.min(width * .68, 820);
+    const left = (width - laneWidth) / 2;
+    const horizon = Math.max(100, height * .19);
+    const hitY = height - Math.max(138, height * .23);
+    const topWidth = laneWidth * .36;
+    return { laneWidth, left, horizon, hitY, topWidth };
+  }
 
-  // Неоновый фон, звёзды, полотно и разметка неизменны между кадрами — рисуем их один раз.
   function renderStatic() {
     staticLayer.width = canvas.width;
     staticLayer.height = canvas.height;
     const target = staticContext;
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     const bg = target.createLinearGradient(0, 0, width, height);
-    bg.addColorStop(0, '#23dce5'); bg.addColorStop(.35, '#563cd1'); bg.addColorStop(.7, '#ed369c'); bg.addColorStop(1, '#6820b6');
+    bg.addColorStop(0, '#07112d'); bg.addColorStop(.42, '#25104c'); bg.addColorStop(.72, '#5a135e'); bg.addColorStop(1, '#0b1634');
     target.fillStyle = bg; target.fillRect(0, 0, width, height);
+    const light = target.createRadialGradient(width * .5, height * .15, 0, width * .5, height * .15, width * .65);
+    light.addColorStop(0, 'rgba(61,235,255,.54)'); light.addColorStop(.25, 'rgba(151,61,255,.24)'); light.addColorStop(.7, 'rgba(255,43,158,.08)'); light.addColorStop(1, 'rgba(0,0,0,0)');
+    target.fillStyle = light; target.fillRect(0, 0, width, height);
+    // Неоновая арка и световые балки — собственная процедурная сцена, кэшируется при ресайзе.
     target.save();
-    target.lineWidth = Math.max(22, width * .055);
-    target.strokeStyle = '#fff228'; target.shadowColor = '#ffde2b'; target.shadowBlur = 22;
-    target.beginPath(); target.ellipse(width * .15, height * .17, width * .34, height * .48, -.65, .1, Math.PI * 1.48); target.stroke();
-    target.lineWidth = Math.max(15, width * .032); target.strokeStyle = '#42f6ee'; target.shadowColor = '#42f6ee';
-    target.beginPath(); target.ellipse(width * .77, height * .05, width * .42, height * .36, .55, .1, Math.PI * 1.55); target.stroke();
-    target.lineWidth = Math.max(22, width * .06); target.strokeStyle = '#fa62c0'; target.shadowColor = '#fa62c0';
-    target.beginPath(); target.ellipse(width * .97, height * .55, width * .32, height * .54, .36, 1.7, Math.PI * 1.94); target.stroke();
-    target.restore();
-    for (const star of stars) {
-      const size = 1 + star.a * 10;
-      target.fillStyle = `rgba(255,255,255,${Math.min(.9, star.a + .15)})`;
-      target.fillRect(star.x * width, star.y * height * .58, size, size);
+    target.lineWidth = Math.max(12, width * .014);
+    for (let ring = 0; ring < 3; ring++) {
+      target.strokeStyle = ['rgba(41,230,255,.18)', 'rgba(255,58,190,.18)', 'rgba(255,214,69,.12)'][ring];
+      target.beginPath(); target.ellipse(width / 2, height * .18, width * (.32 + ring * .12), height * (.22 + ring * .08), 0, Math.PI, Math.PI * 2); target.stroke();
     }
-    const laneWidth = Math.min(width * .74, 600);
-    const left = (width - laneWidth) / 2;
-    const horizon = Math.max(67, height * .145);
-    const hitY = height - Math.max(88, height * .17);
-    const topWidth = laneWidth * .38;
+    const beams = [[.12, '#44e9ff'], [.29, '#ff4bb6'], [.71, '#ffd44d'], [.88, '#6e78ff']];
+    for (const [position, color] of beams) {
+      const gradient = target.createLinearGradient(position * width, 0, width / 2, height * .62);
+      gradient.addColorStop(0, color); gradient.addColorStop(1, 'rgba(20,10,60,0)');
+      target.globalAlpha = .11; target.fillStyle = gradient; target.beginPath();
+      target.moveTo(position * width - 8, 0); target.lineTo(position * width + 8, 0);
+      target.lineTo(width * .5 + (position - .5) * width * .6, height * .68); target.lineTo(width * .5 + (position - .5) * width * .25, height * .68); target.closePath(); target.fill();
+    }
+    target.restore();
+    // Силуэты зала остаются над горизонтом и не мешают читать ноты.
+    target.fillStyle = 'rgba(3,5,18,.62)';
+    for (let index = 0; index < Math.ceil(width / 26); index++) {
+      const x = index * 26 + (index % 3) * 4;
+      const y = height * .18 + (index % 5) * 3;
+      target.beginPath(); target.arc(x, y - 12, 4 + index % 2, 0, Math.PI * 2); target.fill();
+      target.fillRect(x - 5, y - 7, 10, 18);
+    }
+    const { laneWidth, left, horizon, hitY, topWidth } = geometry();
     const trackGradient = target.createLinearGradient(0, horizon, 0, height);
-    trackGradient.addColorStop(0, '#111129'); trackGradient.addColorStop(.55, '#21134f'); trackGradient.addColorStop(1, '#352078');
-    target.save(); target.shadowColor = 'rgba(197,77,255,.7)'; target.shadowBlur = 28;
+    trackGradient.addColorStop(0, 'rgba(6,7,24,.88)'); trackGradient.addColorStop(.62, 'rgba(12,10,34,.94)'); trackGradient.addColorStop(1, '#17123a');
     target.fillStyle = trackGradient; target.beginPath();
     target.moveTo(left + (laneWidth - topWidth) / 2, horizon); target.lineTo(left + (laneWidth + topWidth) / 2, horizon);
-    target.lineTo(left + laneWidth, height + 2); target.lineTo(left, height + 2); target.closePath(); target.fill(); target.restore();
-    for (let lane = 0; lane < laneCount; lane++) {
-      const bottomL = left + laneWidth * lane / laneCount;
-      const topL = left + (laneWidth - topWidth) / 2 + topWidth * lane / laneCount;
-      target.strokeStyle = 'rgba(205,175,255,.16)'; target.lineWidth = 1;
-      target.beginPath(); target.moveTo(topL, horizon); target.lineTo(bottomL, height); target.stroke();
+    target.lineTo(left + laneWidth, height); target.lineTo(left, height); target.closePath(); target.fill();
+    for (let lane = 0; lane <= laneCount; lane++) {
+      const bottom = left + laneWidth * lane / laneCount;
+      const top = left + (laneWidth - topWidth) / 2 + topWidth * lane / laneCount;
+      target.strokeStyle = lane === 0 || lane === laneCount ? 'rgba(172,147,255,.45)' : 'rgba(181,164,255,.17)';
+      target.lineWidth = lane === 0 || lane === laneCount ? 2 : 1;
+      target.beginPath(); target.moveTo(top, horizon); target.lineTo(bottom, height); target.stroke();
     }
-    for (let row = 1; row < 12; row++) {
-      const p = Math.pow(row / 12, 1.65), y = horizon + p * (hitY - horizon);
+    for (let row = 1; row < 13; row++) {
+      const p = Math.pow(row / 13, 1.62), y = horizon + p * (hitY - horizon);
       const currentWidth = topWidth + (laneWidth - topWidth) * p;
-      target.strokeStyle = 'rgba(194,163,255,.055)'; target.beginPath(); target.moveTo((width - currentWidth) / 2, y); target.lineTo((width + currentWidth) / 2, y); target.stroke();
+      target.strokeStyle = row % 4 === 0 ? 'rgba(189,169,255,.16)' : 'rgba(189,169,255,.065)';
+      target.beginPath(); target.moveTo((width - currentWidth) / 2, y); target.lineTo((width + currentWidth) / 2, y); target.stroke();
     }
     staticBuilds++;
   }
 
   function draw(now) {
-    context.clearRect(0, 0, width, height);
     context.drawImage(staticLayer, 0, 0, width, height);
-    const laneWidth = Math.min(width * .74, 600);
-    const left = (width - laneWidth) / 2;
-    const horizon = Math.max(67, height * .145);
-    const hitY = height - Math.max(88, height * .17);
-    const topWidth = laneWidth * .38;
+    const { laneWidth, left, horizon, hitY, topWidth } = geometry();
     const time = state === 'pause' ? pauseDrawTime : clock();
-    const pulse = effects.length && !reduced() ? Math.max(0, 1 - (now - effects[effects.length - 1].at) / 280) : 0;
+    const overdriving = overdriveUntil > rawTime();
     for (let lane = 0; lane < laneCount; lane++) {
       const bottomL = left + laneWidth * lane / laneCount;
       const bottomR = left + laneWidth * (lane + 1) / laneCount;
       const topL = left + (laneWidth - topWidth) / 2 + topWidth * lane / laneCount;
       const topR = left + (laneWidth - topWidth) / 2 + topWidth * (lane + 1) / laneCount;
-      context.fillStyle = pressed.has(lane) ? 'rgba(246,113,255,.16)' : lane % 2 ? 'rgba(4,0,26,.12)' : 'rgba(255,255,255,.025)';
-      context.beginPath(); context.moveTo(topL, horizon); context.lineTo(topR, horizon); context.lineTo(bottomR, hitY + 30); context.lineTo(bottomL, hitY + 30); context.closePath(); context.fill();
+      context.fillStyle = pressed.has(lane) ? `${COLORS[lane]}30` : lane % 2 ? 'rgba(0,0,0,.10)' : 'rgba(255,255,255,.018)';
+      context.beginPath(); context.moveTo(topL, horizon); context.lineTo(topR, horizon); context.lineTo(bottomR, hitY + 40); context.lineTo(bottomL, hitY + 40); context.closePath(); context.fill();
     }
-    context.save(); context.shadowColor = '#fa8aff'; context.shadowBlur = 13 + pulse * 20;
-    context.strokeStyle = `rgba(255,146,252,${.6 + pulse * .4})`; context.lineWidth = 3;
-    context.beginPath(); context.moveTo(left - 3, hitY); context.lineTo(left + laneWidth + 3, hitY); context.stroke(); context.restore();
+    if (overdriving) {
+      context.strokeStyle = 'rgba(255,193,55,.85)'; context.lineWidth = 5;
+      context.beginPath(); context.moveTo(left - 5, horizon); context.lineTo(left - 5, hitY + 25); context.moveTo(left + laneWidth + 5, horizon); context.lineTo(left + laneWidth + 5, hitY + 25); context.stroke();
+    }
+    context.strokeStyle = overdriving ? '#ffd65a' : '#d7c8ff'; context.lineWidth = 3;
+    context.beginPath(); context.moveTo(left - 3, hitY); context.lineTo(left + laneWidth + 3, hitY); context.stroke();
     const keyRadiusX = laneWidth / laneCount * .34;
     for (let lane = 0; lane < laneCount; lane++) {
       const keyX = left + laneWidth * (lane + .5) / laneCount;
-      context.save(); context.shadowColor = COLORS[lane]; context.shadowBlur = pressed.has(lane) ? 24 : 9;
-      context.fillStyle = pressed.has(lane) ? COLORS[lane] : '#25144e'; context.strokeStyle = COLORS[lane]; context.lineWidth = 2.5;
-      context.beginPath(); context.ellipse(keyX, hitY, keyRadiusX, 9, 0, 0, Math.PI * 2); context.fill(); context.stroke();
-      context.fillStyle = pressed.has(lane) ? '#28113e' : '#f3dcff'; context.font = '700 11px Inter, sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
-      context.fillText(laneNames[lane], keyX, hitY + 22); context.restore();
+      context.fillStyle = pressed.has(lane) ? COLORS[lane] : '#17122f';
+      context.strokeStyle = COLORS[lane]; context.lineWidth = pressed.has(lane) ? 4 : 2.5;
+      context.beginPath(); context.ellipse(keyX, hitY, keyRadiusX, 11, 0, 0, Math.PI * 2); context.fill(); context.stroke();
+      context.strokeStyle = 'rgba(255,255,255,.65)'; context.lineWidth = 1;
+      context.beginPath(); context.ellipse(keyX, hitY - 1, keyRadiusX * .78, 6, 0, Math.PI, Math.PI * 2); context.stroke();
+      context.fillStyle = pressed.has(lane) ? '#101124' : '#f5f2ff'; context.font = '800 13px Inter, sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
+      context.fillText(laneNames[lane], keyX, hitY + 28);
     }
     if (state === 'play' || state === 'pause') {
       for (let i = noteCursor; i < notes.length; i++) {
         const note = notes[i];
         if (['hit', 'miss', 'skipped'].includes(note.state)) continue;
         const until = note.time - time;
-        if (until > LOOKAHEAD) break;
+        if (until > lookahead) break;
         const holding = note.state === 'holding';
-        if (holding ? time > note.time + note.duration + Math.max(.18, WINDOWS.good + .04) : until < -Math.max(.18, WINDOWS.good + .04)) continue;
-        const p = holding ? 1 : clamp(1 - until / LOOKAHEAD, 0, 1);
-        const eased = Math.pow(p, 1.65);
+        if (holding ? time > note.time + note.duration + .2 : until < -.2) continue;
+        const p = holding ? 1 : clamp(1 - until / lookahead, 0, 1);
+        const eased = Math.pow(p, 1.62);
         const y = horizon + eased * (hitY - horizon);
         const currentWidth = topWidth + (laneWidth - topWidth) * eased;
         const currentLeft = left + (laneWidth - currentWidth) / 2;
         const x = currentLeft + currentWidth * (note.lane + .5) / laneCount;
-        const noteWidth = currentWidth / laneCount * .62;
-        const noteHeight = 6 + eased * 11;
-        context.save();
-        context.shadowColor = '#ef59fa'; context.shadowBlur = holding ? 24 : 12;
+        const noteWidth = currentWidth / laneCount * .70;
+        const noteHeight = 10 + eased * 15;
+        const laneColor = note.overdrive ? '#e9fbff' : COLORS[note.lane];
         if (note.duration) {
-          const endP = clamp(1 - (note.time + note.duration - time) / LOOKAHEAD, 0, 1);
-          const endY = horizon + Math.pow(endP, 1.65) * (hitY - horizon);
-          const trail = context.createLinearGradient(0, endY, 0, y);
-          trail.addColorStop(0, 'rgba(173,81,255,.25)'); trail.addColorStop(1, 'rgba(255,114,252,.85)');
-          context.fillStyle = trail; roundedRect(x - noteWidth * .22, Math.min(y, endY), noteWidth * .44, Math.max(5, Math.abs(y - endY)), 5); context.fill();
+          const endP = clamp(1 - (note.time + note.duration - time) / lookahead, 0, 1);
+          const endY = horizon + Math.pow(endP, 1.62) * (hitY - horizon);
+          context.fillStyle = note.overdrive ? 'rgba(169,238,255,.65)' : `${laneColor}8c`;
+          context.beginPath(); context.roundRect(x - noteWidth * .17, Math.min(y, endY), noteWidth * .34, Math.max(4, Math.abs(y - endY)), 4); context.fill();
         }
-        context.fillStyle = '#6721a8'; roundedRect(x - noteWidth / 2, y - noteHeight / 2 + 3, noteWidth, noteHeight, noteHeight / 2); context.fill();
-        const noteGradient = context.createLinearGradient(0, y - noteHeight / 2, 0, y + noteHeight / 2);
-        noteGradient.addColorStop(0, holding ? '#fffaff' : '#ffd2ff'); noteGradient.addColorStop(.38, holding ? '#e9fcff' : '#ed83fb'); noteGradient.addColorStop(1, '#9c35d6');
-        context.fillStyle = noteGradient; context.strokeStyle = '#ffe0ff'; context.lineWidth = 1.2;
-        roundedRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight, noteHeight / 2); context.fill(); context.stroke();
-        context.fillStyle = 'rgba(255,255,255,.8)'; roundedRect(x - noteWidth * .33, y - noteHeight * .3, noteWidth * .66, 1.6, 1); context.fill();
-        context.restore();
+        context.fillStyle = 'rgba(2,3,15,.72)';
+        context.beginPath(); context.roundRect(x - noteWidth / 2 - 2, y - noteHeight / 2 + 3, noteWidth + 4, noteHeight, 6); context.fill();
+        context.fillStyle = '#15142b'; context.strokeStyle = laneColor; context.lineWidth = 2 + eased;
+        context.beginPath(); context.roundRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight, 6); context.fill(); context.stroke();
+        context.strokeStyle = note.overdrive ? '#ffffff' : 'rgba(255,255,255,.75)'; context.lineWidth = 1.3;
+        context.beginPath(); context.moveTo(x - noteWidth * .34, y - noteHeight * .23); context.lineTo(x + noteWidth * .34, y - noteHeight * .23); context.stroke();
       }
     }
-    const judgement = judgementEl;
-    if (lastJudge && state === 'play') {
-      const labels = { perfect: 'ИДЕАЛЬНО', great: 'ТОЧНО', good: 'ХОРОШО', miss: 'ПРОПУСК', broken: 'ЛУЧ ОБОРВАН', empty: 'МИМО ДОЛИ', hold: 'ЛУЧ ЗАВЕРШЁН' };
-      const colors = { perfect: '#ace8d0', great: '#bcb2f4', good: '#a8d9f5', miss: '#f3b8cf', broken: '#f3b8cf', empty: '#85919d', hold: '#ace8d0' };
-      const value = `${labels[lastJudge] || ''}${lastOffset && ['perfect', 'great', 'good'].includes(lastJudge) ? ` · ${lastOffset > 0 ? '+' : ''}${Math.round(lastOffset * 1000)} мс` : ''}`;
-      if (judgement.textContent !== value) judgement.textContent = value;
-      if (judgement.dataset.kind !== lastJudge) {
-        judgement.style.color = colors[lastJudge] || '#fff';
-        judgement.dataset.kind = lastJudge;
+    if (!reduced()) {
+      for (let index = effects.length - 1; index >= 0; index--) {
+        const effect = effects[index];
+        const age = now - effect.at;
+        if (age > 260) { effects.splice(index, 1); continue; }
+        if (effect.lane < 0) continue;
+        const x = left + laneWidth * (effect.lane + .5) / laneCount;
+        context.globalAlpha = 1 - age / 260;
+        context.fillStyle = effect.kind === 'empty' ? '#9b96af' : COLORS[effect.lane];
+        for (let spark = 0; spark < 5; spark++) {
+          const angle = spark * Math.PI * .4 + effect.lane;
+          const distance = age * .07 + spark * 2;
+          context.fillRect(x + Math.cos(angle) * distance, hitY - Math.sin(angle) * distance, 3, 3);
+        }
       }
-    } else if (judgement.textContent) judgement.textContent = '';
+      context.globalAlpha = 1;
+    }
+    if (lastJudge && state === 'play') {
+      const labels = { perfect: 'PERFECT', great: 'GREAT', good: 'GOOD', miss: 'MISS', broken: 'HOLD BREAK', empty: 'MISS', hold: 'HOLD COMPLETE', overdrive: 'OVERDRIVE!' };
+      const colors = { perfect: '#ffffff', great: '#8feaff', good: '#ffe18a', miss: '#ff7e91', broken: '#ff7e91', empty: '#aaa5b7', hold: '#8fffb1', overdrive: '#ffd65a' };
+      const value = `${labels[lastJudge] || ''}${lastOffset && ['perfect', 'great', 'good'].includes(lastJudge) ? ` ${lastOffset > 0 ? '+' : ''}${Math.round(lastOffset * 1000)} мс` : ''}`;
+      if (judgementEl.textContent !== value) judgementEl.textContent = value;
+      if (judgementEl.dataset.kind !== lastJudge) { judgementEl.style.color = colors[lastJudge] || '#fff'; judgementEl.dataset.kind = lastJudge; }
+    } else if (judgementEl.textContent) judgementEl.textContent = '';
   }
 
-  function roundedRect(x, y, w, h, r) {
-    context.beginPath(); context.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
-  }
-
-  function resize() {
+  let resizeRaf = 0;
+  let lastResize = 0;
+  function resize(force = false) {
+    if (destroyed) return;
+    const now = performance.now();
+    if (window.ZgResize?.active && !force && now - lastResize < 50) {
+      if (!resizeRaf) resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; resize(); });
+      return;
+    }
+    lastResize = now;
     width = Math.max(1, stage.clientWidth); height = Math.max(1, stage.clientHeight);
-    dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const fullDpr = Math.min(devicePixelRatio || 1, 1.25);
+    dpr = window.ZgResize?.active ? Math.min(fullDpr, .65) : fullDpr;
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderStatic();
   }
-  const resizeObserver = new ResizeObserver(resize);
+  const resizeObserver = new ResizeObserver(() => resize());
   resizeObserver.observe(stage);
-  resize();
+  const onWindowResizing = (event) => { if (!event.detail?.active) resize(true); };
+  window.addEventListener('zg:window-resizing', onWindowResizing);
 
   let pauseDrawTime = 0;
   function frame(now) {
     raf = 0;
-    if (destroyed || document.hidden) return;
+    if (destroyed || document.hidden || state === 'pause') return;
+    const idleView = ['title', 'prepare', 'result'].includes(state);
+    const interval = idleView ? 100 : FRAME_MS;
+    if (nextFrameAt && now + .35 < nextFrameAt) { raf = requestAnimationFrame(frame); return; }
+    if (!nextFrameAt || now - nextFrameAt > 250) nextFrameAt = now;
+    do { nextFrameAt += interval; } while (nextFrameAt <= now);
     const dt = Math.min(.05, (now - lastFrame) / 1000);
     lastFrame = now;
     fpsFrames++;
@@ -730,21 +743,22 @@ export function mountPulse(view) {
       const left = countdownEnd - now;
       const count = Math.max(1, Math.ceil(left / 1000));
       if (count !== countdownValue) { countdownValue = count; text('count', count); tone('good'); }
-      if (left <= 0) { setState('play'); setPose('listening'); Player.play(); }
+      if (left <= 0) { setState('play'); Player.play(); }
     }
     if (state === 'play') update(clock());
-    if (state === 'pause' && !pauseDrawTime) pauseDrawTime = clock();
-    if (state !== 'pause') pauseDrawTime = 0;
     const drawStarted = performance.now();
     draw(now);
     const drawElapsed = performance.now() - drawStarted;
-    drawTotal += drawElapsed;
-    drawCount++;
-    drawMax = Math.max(drawMax, drawElapsed);
+    drawTotal += drawElapsed; drawCount++; drawMax = Math.max(drawMax, drawElapsed);
     if (now - (frame.lastHud || 0) > 100) { updateHud(); frame.lastHud = now; }
     if (state !== 'pause') raf = requestAnimationFrame(frame);
   }
-  function startLoop() { if (!raf && !destroyed && !document.hidden) { lastFrame = performance.now(); raf = requestAnimationFrame(frame); } }
+  function startLoop() {
+    if (!raf && !destroyed && !document.hidden && state !== 'pause') {
+      lastFrame = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+  }
 
   function restart() { session++; return begin(); }
   function showTitle() { session++; clearInput(); setState('title'); Player.pause(); }
@@ -759,8 +773,6 @@ export function mountPulse(view) {
   function onClick(event) {
     const difficultyButton = event.target.closest('button[data-difficulty]');
     if (difficultyButton && root.contains(difficultyButton)) { chooseDifficulty(difficultyButton.dataset.difficulty); return; }
-    const styleButton = event.target.closest('[data-style]');
-    if (styleButton && root.contains(styleButton)) { chooseStyle(styleButton.dataset.style); return; }
     const button = event.target.closest('[data-pg-action]');
     if (!button || !root.contains(button)) return;
     const action = button.dataset.pgAction;
@@ -768,6 +780,7 @@ export function mountPulse(view) {
     else if (action === 'restart') restart();
     else if (action === 'resume') resume();
     else if (action === 'pause') state === 'pause' ? resume() : pause();
+    else if (action === 'overdrive') activateOverdrive();
     else if (action === 'title') showTitle();
     else if (action === 'music') App.navigate('wave');
     else if (action === 'sfx') toggleSfx(button);
@@ -781,8 +794,13 @@ export function mountPulse(view) {
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
     if (event.code === 'KeyP' || event.code === 'Escape') { state === 'pause' ? resume() : pause(); return; }
-    if (event.code === 'Enter' || event.code === 'Space') {
+    if (event.code === 'Enter') {
       if (state === 'title') begin(); else if (state === 'pause') resume(); else if (state === 'result') restart();
+      return;
+    }
+    if (event.code === 'Space') {
+      if (state === 'play') activateOverdrive();
+      else if (state === 'title') begin(); else if (state === 'pause') resume(); else if (state === 'result') restart();
       return;
     }
     if (lane >= 0) { root.querySelector(`[data-lane="${lane}"]`)?.classList.add('pressed'); press(lane); }
@@ -798,7 +816,8 @@ export function mountPulse(view) {
   function bindLaneButtons() {
     laneCleanups.forEach((cleanup) => cleanup());
     laneCleanups = [];
-    root.querySelector('.sync-controls').innerHTML = `${laneNames.map((key, i) => `<button data-lane="${i}" aria-label="Дорожка ${key}"><kbd>${key}</kbd><span>${i === 0 ? 'ЛЕВЫЙ' : i === laneCount - 1 ? 'ПРАВЫЙ' : 'ЦЕНТР'}</span></button>`).join('')}<button class="pulse-pause" data-pg-action="pause" title="Пауза (P)">${icon('pause')}<span>Пауза</span></button>`;
+    root.style.setProperty('--lane-count', laneCount);
+    root.querySelector('.sync-controls').innerHTML = `${laneNames.map((key, i) => `<button data-lane="${i}" style="--lane-color:${COLORS[i]}" aria-label="Дорожка ${key}"><kbd>${key}</kbd><span>ДОРОЖКА ${i + 1}</span></button>`).join('')}<button class="pulse-overdrive" data-pg-action="overdrive" title="Активировать Overdrive (Пробел)"><kbd>SPACE</kbd><span>OVERDRIVE</span></button><button class="pulse-pause" data-pg-action="pause" title="Пауза (P)">${icon('pause')}<span>Пауза</span></button>`;
     for (const button of root.querySelectorAll('[data-lane]')) {
       const lane = Number(button.dataset.lane);
       const down = (event) => { if (state !== 'play') return; event.preventDefault(); button.setPointerCapture(event.pointerId); pointerLanes.set(event.pointerId, lane); button.classList.add('pressed'); press(lane); };
@@ -810,35 +829,24 @@ export function mountPulse(view) {
   }
   function chooseDifficulty(id) {
     if (!DIFFICULTIES[id] || id === difficulty) return;
+    // Кнопки доступны только между выступлениями; программная смена в тестах
+    // корректно останавливает текущий отсчёт и не оставляет старый анализ в фоне.
+    if (!['title', 'result'].includes(state)) Player.pause();
     difficulty = id;
     try { localStorage.setItem('zg.pulse.difficulty', id); } catch {}
     session++;
-    chart = null;
-    notes = [];
-    chartPromise = null;
+    chart = null; notes = []; chartPromise = null;
     applyDifficulty(id);
-    bindLaneButtons();
-    clearInput();
-    resetStats();
-    setState('title');
+    bindLaneButtons(); clearInput(); resetStats(); updateTrack(); resize(true); setState('title');
   }
-  bindLaneButtons();
 
-  let activeTrackId = String(track?.id || '');
   function onTrackEvent() {
     const id = String(Player.current?.id || '');
-    if (id === activeTrackId && ['prepare', 'countdown'].includes(state)) {
-      updateTrack();
-      return;
-    }
+    if (id === activeTrackId && ['prepare', 'countdown'].includes(state)) { updateTrack(); return; }
     activeTrackId = id;
     session++;
-    chart = null;
-    notes = [];
-    chartPromise = null;
-    resetStats();
-    updateTrack();
-    setState('title');
+    chart = null; notes = []; chartPromise = null;
+    resetStats(); updateTrack(); setState('title');
   }
   function onStateEvent() {
     if (Player.audio.ended && state === 'play') { finish(true); return; }
@@ -848,27 +856,33 @@ export function mountPulse(view) {
     if (!['play', 'pause'].includes(state)) return;
     clearInput();
     score = combo = maxCombo = judged = quality = perfect = great = good = misses = hits = holds = holdTicks = 0;
-    energy = 55;
+    energy = 0; overdriveUntil = 0; overdriveCapacity = 0;
     for (const note of notes) { note.state = note.time < rawTime() - .12 ? 'skipped' : 'pending'; note.judgement = null; note.ticks = 0; }
     noteCursor = 0;
     updateHud();
   }
-  function onVisibility() { if (document.hidden) { if (['play', 'countdown'].includes(state)) pause(true); cancelAnimationFrame(raf); raf = 0; } else startLoop(); }
-  function onCalibrationInput(event) { calibration = clamp(Number(event.target.value) || 0, -200, 200); text('offset', `${calibration} мс`); }
-  function onCalibrationChange() {
-    try { localStorage.setItem('zg.pulse.offset', String(calibration)); } catch {}
-    text('nova', `Поправка ${calibration >= 0 ? '+' : ''}${calibration} мс применена к нажатиям. Аудиопоток не изменён.`);
-    Nova.game?.('calibration');
+  function onVisibility() {
+    if (document.hidden) {
+      if (['play', 'countdown'].includes(state)) pause(true);
+      cancelAnimationFrame(raf); raf = 0;
+    } else { nextFrameAt = 0; startLoop(); }
   }
+  function onCalibrationInput(event) { calibration = clamp(Number(event.target.value) || 0, -200, 200); text('offset', `${calibration} мс`); }
+  function onCalibrationChange() { try { localStorage.setItem('zg.pulse.offset', String(calibration)); } catch {} }
+  function onSpeedInput(event) {
+    noteSpeed = clamp(Number(event.target.value) || 1.1, .7, 1.8);
+    lookahead = 2.15 / noteSpeed;
+    text('speed', `${noteSpeed.toFixed(2)}×`);
+  }
+  function onSpeedChange() { try { localStorage.setItem('zg.pulse.speed', String(noteSpeed)); } catch {} }
 
   root.addEventListener('click', onClick);
   window.addEventListener('keydown', onKeyDown, true); window.addEventListener('keyup', onKeyUp, true);
   document.addEventListener('visibilitychange', onVisibility);
   Player.events.addEventListener('track', onTrackEvent); Player.events.addEventListener('state', onStateEvent); Player.events.addEventListener('seek', onSeekEvent);
   $(root, 'calibration').addEventListener('input', onCalibrationInput); $(root, 'calibration').addEventListener('change', onCalibrationChange);
-  updateTrack(); renderStyles();
-  if (!chooseStyle(activeStyle)) chooseStyle('lunar');
-  setState('title'); startLoop();
+  $(root, 'noteSpeed').addEventListener('input', onSpeedInput); $(root, 'noteSpeed').addEventListener('change', onSpeedChange);
+  bindLaneButtons(); updateTrack(); resize(true); setState('title');
   if (Player.current && Player.audio.src) prepare().catch(() => {});
 
   const api = {
@@ -878,6 +892,7 @@ export function mountPulse(view) {
     resetFixture() { resetStats(); Player.seek(0); },
     hit: (lane, time) => press(Number(lane), time),
     release,
+    activateOverdrive,
     async perfectNext() {
       const note = nextNote();
       if (!note) return false;
@@ -887,19 +902,20 @@ export function mountPulse(view) {
       if (note.duration) { await wait((note.duration + .18) * 1000); release(note.lane); }
       return hit;
     },
-    inject(lane = 0, time = rawTime(), duration = 0) {
-      const note = { id: Math.max(0, ...notes.map((n) => n.id)) + 1, lane: clamp(Number(lane) || 0, 0, laneCount - 1), time: Number(time), duration: Number(duration) || 0, state: 'pending', judgement: null };
+    inject(lane = 0, time = rawTime(), duration = 0, overdrive = false) {
+      const note = { id: Math.max(0, ...notes.map((n) => n.id)) + 1, lane: clamp(Number(lane) || 0, 0, laneCount - 1), time: Number(time), duration: Number(duration) || 0, overdrive: Boolean(overdrive), state: 'pending', judgement: null };
       notes.push(note); notes.sort((a, b) => a.time - b.time); noteCursor = 0; return note.id;
     },
-    progress: () => ({ ...progress, clears: [...progress.clears], eighty: [...progress.eighty], activeStyle }),
+    chargeOverdrive(value = 100) { energy = clamp(Number(value) || 0, 0, 100); updateHud(); },
+    progress: () => ({ ...progress, clears: [...progress.clears], eighty: [...progress.eighty] }),
     metrics: () => ({
       state, result: root.dataset.result || null, fps, score: Math.round(score), combo, maxCombo, energy, accuracy: accuracy(), judged, perfect, great, good, hits, misses, holds, holdTicks,
       pending: notes.filter((n) => n.state === 'pending').length, holding: notes.filter((n) => n.state === 'holding').length, skipped: notes.filter((n) => n.state === 'skipped').length,
       activeHolds: activeHolds.size, chartNotes: notes.length, onsets: chart?.onsets || 0,
-      method: chart?.method || null, bpm: chart?.bpm || null, inferred: chart?.inferred || 0, calibration, sfxEnabled, trackTime: rawTime(), judgedTime: clock(), lastJudge, lastOffset,
-      difficulty, laneCount, outputLatency: outputLatency(), overdriveUntil, scoreScale,
-      drawAvg: drawCount ? drawTotal / drawCount : 0, drawMax, drawCount, staticBuilds, noteCursor,
-      nextNote: nextNote() ? { ...nextNote() } : null, unlocked: STYLES.filter(unlocked).map((s) => s.id), activeStyle, playing: Player.playing,
+      method: chart?.method || null, bpm: chart?.bpm || null, inferred: chart?.inferred || 0, calibration, noteSpeed, sfxEnabled, trackTime: rawTime(), judgedTime: clock(), lastJudge, lastOffset,
+      difficulty, laneCount, outputLatency: outputLatency(), overdriveUntil, overdriveActivations, stars: starCount(), multiplier: multiplier(), baseMultiplier: baseMultiplier(), scoreScale: 1,
+      hitWindows: { ...HIT_WINDOWS }, lookahead, drawAvg: drawCount ? drawTotal / drawCount : 0, drawMax, drawCount, staticBuilds, noteCursor,
+      nextNote: nextNote() ? { ...nextNote() } : null, playing: Player.playing,
     }),
   };
   window.__pulseTest = api;
@@ -908,12 +924,14 @@ export function mountPulse(view) {
     destroy() {
       if (destroyed) return;
       destroyed = true; session++;
-      cancelAnimationFrame(raf); resizeObserver.disconnect(); analyzer.destroy(); clearInput();
+      cancelAnimationFrame(raf); cancelAnimationFrame(resizeRaf); resizeObserver.disconnect(); analyzer.destroy(); clearInput();
+      window.removeEventListener('zg:window-resizing', onWindowResizing);
       root.removeEventListener('click', onClick);
       window.removeEventListener('keydown', onKeyDown, true); window.removeEventListener('keyup', onKeyUp, true);
       document.removeEventListener('visibilitychange', onVisibility);
       Player.events.removeEventListener('track', onTrackEvent); Player.events.removeEventListener('state', onStateEvent); Player.events.removeEventListener('seek', onSeekEvent);
       $(root, 'calibration').removeEventListener('input', onCalibrationInput); $(root, 'calibration').removeEventListener('change', onCalibrationChange);
+      $(root, 'noteSpeed').removeEventListener('input', onSpeedInput); $(root, 'noteSpeed').removeEventListener('change', onSpeedChange);
       laneCleanups.forEach((cleanup) => cleanup());
       for (const voice of voices) { voice.onended = null; try { voice.stop(); } catch {} try { voice.disconnect(); } catch {} }
       voices.clear();

@@ -128,6 +128,15 @@ body.reduce-motion .wv-3d-loader i { animation: none; }
 }
 
 
+/* Погружение остаётся в исходном документе: на Windows это не блокирует указатель тачпада. */
+body.wave-focus { overflow: hidden; overscroll-behavior: none; }
+body.wave-focus .wv-hero {
+  position: fixed !important; inset: 0 !important; z-index: 120 !important;
+  width: 100vw; height: 100vh !important; min-height: 100vh !important; max-height: none !important; margin: 0; border-radius: 0;
+}
+body.wave-focus .wv-3d-stage { contain: layout style; }
+body.wave-focus .wv-3d-canvas { -webkit-app-region: no-drag; touch-action: none; }
+
 /* Командная панель погружения: крупная обложка и типографика текущего трека. */
 .wv-3d-canvas:focus-visible { outline: 1px solid color-mix(in srgb, var(--mood-a) 40%, transparent); outline-offset: -12px; border-radius: 20px; }
 body.wave-focus .wv-hero:not([data-orbit-fallback]), .wv-hero:fullscreen:not([data-orbit-fallback]) {

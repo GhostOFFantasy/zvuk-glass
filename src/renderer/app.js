@@ -16,6 +16,7 @@
     future: [],
     panel: null,
     lyrics: { trackId: null, data: null, loading: false },
+    translation: { on: false, trackId: null, data: null, loading: false, target: null, error: null },
   };
   window.App = App;
 
@@ -155,8 +156,8 @@
     hydrateIcons($('#nowPlaying'));
     applySections();
     Player.init(App.settings);
+    App.translation.on = Boolean(App.settings.translation);
     bindPlayer();
-    Nova.init();
     Ink.start();
     Custom.setTrackTheme(null);
     // Мини-визуализатор на фоне панели плеера
@@ -223,16 +224,17 @@
     }
     if (!entries.length) return;
     $('.wn-back')?.remove();
+    const trigger = document.activeElement;
     const back = document.createElement('div');
     back.className = 'wn-back';
     const many = entries.length > 1;
-    back.innerHTML = `<div class="wn glass-menu" role="dialog" aria-label="Что нового">
+    back.innerHTML = `<div class="wn glass-menu" role="dialog" aria-modal="true" aria-label="Что нового">
         <div class="wn-head">
           <div class="wn-mark">${icon('sparkle')}</div>
           <div class="wn-tt"><div class="wn-kicker">${force ? 'Что нового' : 'Приложение обновлено'}</div><h3>Zvuk Glass ${esc(cur)}</h3></div>
           <button class="icon-btn" data-wn="close" title="Закрыть">${icon('close')}</button>
         </div>
-        <div class="wn-list">${entries
+        <div class="wn-list" role="region" aria-label="Список изменений" tabindex="0">${entries
           .map(
             (e) =>
               `${many ? `<div class="wn-ver">Версия ${esc(e.version)}</div>` : ''}${e.items
@@ -245,17 +247,17 @@
           <button class="btn primary" data-wn="close">Понятно</button>
         </div>
       </div>`;
+    let closed = false;
     const close = () => {
+      if (closed) return;
+      closed = true;
       back.classList.add('out');
-      setTimeout(() => back.remove(), 260);
-      document.removeEventListener('keydown', onKey, true);
+      setTimeout(() => {
+        back.remove();
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      }, 260);
     };
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        close();
-      }
-    };
+    const focus = trapFocus(back, { initial: '[data-wn="close"]', onEscape: close });
     back.addEventListener('mousedown', (e) => e.target === back && close());
     back.addEventListener('click', (e) => {
       const b = e.target.closest('[data-wn]');
@@ -263,8 +265,8 @@
       if (b.dataset.wn === 'github') window.zvuk.openZvuk(`https://github.com/GhostOFFantasy/zvuk-glass/releases/tag/v${cur}`);
       close();
     });
-    document.addEventListener('keydown', onKey, true);
     document.body.appendChild(back);
+    focus.focus();
   }
   App.whatsNew = (force = true, version) => whatsNew(force, version);
 
@@ -350,7 +352,17 @@
       await api(was ? 'unlike' : 'like', type, id);
       const what = { track: 'Трек', release: 'Альбом', artist: 'Исполнитель', playlist: 'Плейлист' }[type];
       toast(was ? `${what} убран из коллекции` : `${what} добавлен в коллекцию`, { iconName: was ? 'heart' : 'heartFill', ms: 1800 });
-      if (type === 'playlist') App.loadPlaylists();
+      if (type === 'playlist') {
+        if (App.collection) {
+          const ids = new Set((App.collection.playlists || []).map(String));
+          was ? ids.delete(id) : ids.add(id);
+          App.collection.playlists = [...ids];
+        } else {
+          await App.refreshCollection().catch(() => {});
+        }
+        // Серверная операция уже успешна: ошибка последующего чтения не должна откатывать лайк в UI.
+        try { await App.loadPlaylists(); } catch (e) { console.warn('playlist collection refresh', e); }
+      }
     } catch (e) {
       was ? set.add(id) : set.delete(id);
       refreshLikeButtons();
@@ -493,19 +505,25 @@
     const token = ++waveOrbitToken;
     waveOrbitHandle?.stop();
     waveOrbitHandle = null;
+    const wasFocused = document.body.classList.contains('wave-focus');
+    if (on !== wasFocused) window.zvuk.setFullscreen?.(on);
     document.body.classList.toggle('wave-focus', on);
     if (hero) delete hero.dataset.orbitFallback;
     const focusCover = $('#wvNowSlot .wv-now img');
-    if (focusCover && Player.current) focusCover.src = cover(Player.current, on ? 600 : 160);
+    if (focusCover && Player.current) focusCover.src = cover(Player.current, on || document.body.classList.contains('theme-orbit') ? 600 : 160);
 
     const play = $('#waveOrb');
     const slot = $('#wavePlaySlot');
+    const normalSlot = hero?.querySelector('.lunar-terminal-play, .wv-zero-play');
     if (on && play && slot) slot.append(play);
+    else if (!on && play && normalSlot) normalSlot.append(play);
     else if (!on && play && portal) portal.insertBefore(play, portal.querySelector('.wv-instrument-action'));
     if (canvas?._cosmos) {
-      const normalStyle = document.body.classList.contains('design-classic') ? 'waves' : 'gravity';
+      const lunar = Boolean(hero?.classList.contains('lunar-terminal') && !document.body.classList.contains('design-classic'));
+      const zeroGravity = Boolean(hero?.classList.contains('zero-gravity') && !document.body.classList.contains('design-classic'));
+      const normalStyle = lunar || zeroGravity ? 'none' : document.body.classList.contains('design-classic') ? 'waves' : 'gravity';
       canvas._cosmos.set({ style: on ? 'none' : normalStyle });
-      canvas.dataset.scene = on ? 'orbit3d' : normalStyle;
+      canvas.dataset.scene = on ? 'orbit3d' : lunar ? 'lunar-terminal' : zeroGravity ? 'zero-gravity' : normalStyle;
     }
     const sceneLabel = $('.wv-portal-label');
     if (sceneLabel) sceneLabel.innerHTML = `<span></span>${on ? 'Музыкальные миры' : 'Орбитальная карта'}<span></span>`;
@@ -518,11 +536,26 @@
       btn.title = on ? 'Выйти из полноэкранного погружения (Esc)' : 'Интерактивная орбита на весь экран (Esc — выход)';
       btn.setAttribute('aria-pressed', String(on));
     }
+    if (on && hero && !hero._waveFocusMarker) {
+      // На корневом уровне fixed-слой не наследует clipping и stacking контента.
+      // На исходном месте остаётся маркер для точного восстановления после Esc.
+      const marker = document.createComment('wave-focus-home');
+      hero.parentNode.insertBefore(marker, hero);
+      hero._waveFocusMarker = marker;
+      document.body.appendChild(hero);
+    }
+    if (!on && hero?._waveFocusMarker) {
+      const marker = hero._waveFocusMarker;
+      if (marker.parentNode) marker.parentNode.insertBefore(hero, marker);
+      else hero.remove();
+      marker.remove();
+      delete hero._waveFocusMarker;
+    }
     if (on && hero) {
       $('#scroller').scrollTop = 0;
-      // Запрашиваем полный экран синхронно, пока действие пользователя ещё активно.
-      if (document.fullscreenElement !== hero) hero.requestFullscreen?.().catch(() => {});
-      import('./orbit3d.js').then(({ mountOrbit }) => {
+      // CSS-погружение не переводит WebView2 в отдельный fullscreen-контекст Windows:
+      // указатель тачпада продолжает двигаться, а pointer capture остаётся в том же документе.
+      import('./galaxy-only.js').then(({ mountOrbit }) => {
         if (token !== waveOrbitToken || !document.body.classList.contains('wave-focus') || !hero.isConnected) return;
         waveOrbitHandle = mountOrbit(hero);
         hero._orbit3d = waveOrbitHandle;
@@ -588,6 +621,11 @@
     render(false, App.route.scroll);
   }
 
+  const ROUTE_NAMES = {
+    home: 'Главная', wave: 'Музыкальная орбита', pulse: 'Синхронизация', popular: 'Популярное', search: 'Поиск',
+    visualizer: 'Визуализатор', equalizer: 'Эквалайзер', liked: 'Любимые треки', albums: 'Альбомы', artists: 'Исполнители',
+    playlists: 'Плейлисты', history: 'История', settings: 'Настройки', artist: 'Исполнитель', release: 'Релиз', playlist: 'Плейлист',
+  };
   let renderSeq = 0;
   async function render(keepScroll = false, restoreScroll = 0) {
     const seq = ++renderSeq;
@@ -609,6 +647,7 @@
     view.className = 'view' + (keepScroll ? '' : ' enter');
     view.id = 'view';
     view.dataset.page = App.route.view;
+    view.setAttribute('aria-busy', 'true');
     document.body.dataset.route = App.route.view;
     old.replaceWith(view);
     sc.scrollTop = keepScroll ? prevScroll : 0;
@@ -624,9 +663,14 @@
     } catch (e) {
       console.error(e);
       if (e.code === 'UNAUTHORIZED') return sessionExpired();
-      if (seq === renderSeq) view.innerHTML = `<div class="empty">${icon('note')}<div>${esc(e.message)}</div><button class="btn" data-act="reload-view">Повторить</button></div>`;
+      if (seq === renderSeq) view.innerHTML = `<div class="empty" role="alert">${icon('note')}<div>${esc(e.message)}</div><button class="btn" data-act="reload-view">Повторить</button></div>`;
     }
     if (seq !== renderSeq) return;
+    view.setAttribute('aria-busy', 'false');
+    if (!view.querySelector('[role="alert"]')) {
+      const title = view.querySelector('h1')?.textContent.replace(/\s+/g, ' ').trim() || ROUTE_NAMES[v] || v;
+      announce(`Страница загружена: ${title}`);
+    }
     if (restoreScroll) requestAnimationFrame(() => (sc.scrollTop = restoreScroll));
     else if (keepScroll) sc.scrollTop = prevScroll;
     UI.virtualize?.(view);
@@ -884,7 +928,7 @@
     App.settings.wave = w;
     window.zvuk.settings.set({ wave: w });
     const summary = $('#waveSummary');
-    if (summary) summary.textContent = UI.waveSummary(w);
+    if (summary && !summary.closest('.zero-gravity')) summary.textContent = UI.waveSummary(w);
     Views._waveTune?.(w);
     startMyWave();
     toast(`${world.name} · ${world.short}`, { iconName: world.icon, ms: 2800 });
@@ -1016,7 +1060,7 @@
     Views._bindWaveSeek();
 
     Player.on('track', (t) => {
-      $('#plTitle').innerHTML = t.release ? `<span class="lnk" data-act="nav" data-view="release" data-id="${esc(t.release.id)}">${esc(t.title)}</span>` : esc(t.title);
+      $('#plTitle').innerHTML = t.release ? `<span class="lnk" role="link" tabindex="0" data-act="nav" data-view="release" data-id="${esc(t.release.id)}" aria-label="Открыть релиз: ${esc(t.release.title)}">${esc(t.title)}</span>` : esc(t.title);
       $('#plArtist').innerHTML = artistsLinks(t.artists);
       const c = cover(t, 200);
       $('#plCover').src = c;
@@ -1030,7 +1074,14 @@
       refreshLikeButtons();
       markPlayingRows();
       App.lyrics = { trackId: null, data: null, loading: false };
-      if (App.panel === 'lyrics' || App.panel === 'nova' || lyricsInNp() || Nova.wantsLyrics()) loadLyrics();
+      translationSerial++;
+      App.translation.trackId = null;
+      App.translation.sourceKey = null;
+      App.translation.data = null;
+      App.translation.loading = false;
+      App.translation.error = null;
+      if (App.panel === 'lyrics' || lyricsInNp()) loadLyrics();
+      if (App.panel === 'queue') renderQueue();
       if (App.route?.view === 'wave') Views._waveNow();
       if (npOpen()) NP.render();
       Views._vizTrack && Views._vizTrack(t);
@@ -1051,6 +1102,8 @@
         const wavePlaying = playing && Player.source?.kind === 'wave';
         orb.classList.toggle('playing', wavePlaying);
         orb.querySelector(':scope > .i').innerHTML = ICONS[wavePlaying ? 'pause' : 'play'];
+        const label = orb.querySelector(':scope > .wv-play-label');
+        if (label) label.textContent = wavePlaying ? 'Пауза' : 'Слушать';
       }
       syncWaveTransport();
     });
@@ -1179,30 +1232,28 @@
   // Правая панель: очередь и текст
   // ======================================================================
   function openPanel(name) {
+    if (name !== 'queue' && name !== 'lyrics') return;
     if (App.panel === name) return closePanel();
     App.panel = name;
+    queueVirtual = null;
+    queueLastIndex = null;
     $('#sidePanel').classList.add('open');
     $$('#spSeg button').forEach((b) => b.classList.toggle('on', b.dataset.panel === name));
     $('#plQueueBtn').classList.toggle('on', name === 'queue');
     $('#plLyricsBtn').classList.toggle('on', name === 'lyrics');
-    $('#plNovaBtn').classList.toggle('on', name === 'nova');
     if (name === 'queue') renderQueue();
-    else if (name === 'nova') {
-      Nova.mount($('#spBody'));
-      loadLyrics();
-    } else {
+    else {
       renderLyricsInto($('#spBody'));
       loadLyrics();
     }
-    Nova.render();
   }
   function closePanel() {
     App.panel = null;
+    queueVirtual = null;
+    queueLastIndex = null;
     $('#sidePanel').classList.remove('open');
     $('#plQueueBtn').classList.remove('on');
     $('#plLyricsBtn').classList.remove('on');
-    $('#plNovaBtn').classList.remove('on');
-    Nova.render();
   }
   // для мобильного модуля (жесты и системная кнопка «Назад»): mobile.js
   Object.assign(App, {
@@ -1220,26 +1271,160 @@
     },
   });
 
+  const QUEUE_VIRTUAL_MIN = 36;
+  const QUEUE_INITIAL_ROWS = 32;
+  let queueVirtual = null;
+  let queueVirtualRaf = 0;
+  let queueScroller = null;
+  let queueLastIndex = null;
+
+  function queueRow(t, i) {
+    return `<div class="qi${i === Player.index ? ' cur' : i < Player.index ? ' past' : ''}" role="button" tabindex="0" data-qi="${i}" data-act="queue-play" aria-current="${i === Player.index}" aria-label="${i === Player.index ? 'Текущий трек' : 'Слушать'}: ${esc(t.title)} — ${esc(artistsText(t.artists))}">
+      <img loading="lazy" decoding="async" src="${esc(cover(t, 96))}" alt=""><div class="qt"><div class="q1">${esc(t.title)}</div><div class="q2">${esc(artistsText(t.artists))}</div></div>
+      ${i !== Player.index ? `<button class="icon-btn" data-act="queue-remove" title="Убрать">${icon('close')}</button>` : ''}</div>`;
+  }
+
+  function scheduleQueueVirtual() {
+    if (queueVirtualRaf) return;
+    queueVirtualRaf = requestAnimationFrame(() => {
+      queueVirtualRaf = 0;
+      renderQueueVirtual();
+    });
+  }
+
+  function renderQueueVirtual() {
+    const state = queueVirtual;
+    if (!state || !state.root.isConnected || App.panel !== 'queue') {
+      if (state && !state.root.isConnected) queueVirtual = null;
+      return;
+    }
+    const { body, root, offset, rowH, step } = state;
+    const total = Math.max(0, Player.queue.length - offset);
+    if (total !== state.total) {
+      state.total = total;
+      state.start = state.end = -1;
+      root.style.height = `${total * rowH + Math.max(0, total - 1) * (step - rowH)}px`;
+    }
+    if (state.rootTop == null) {
+      state.rootTop = root.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      state.viewH = body.clientHeight;
+    }
+    const visibleStart = body.scrollTop - state.rootTop;
+    const start = Math.max(0, Math.min(total, Math.floor(visibleStart / step) - 6));
+    const end = Math.max(start, Math.min(total, Math.ceil((visibleStart + state.viewH) / step) + 6));
+    if (start === state.start && end === state.end) return;
+    const active = document.activeElement;
+    const focusedRow = root.contains(active) ? active.closest('.qi') : null;
+    const focused = focusedRow ? { index: Number(focusedRow.dataset.qi) - offset, remove: active.matches('[data-act="queue-remove"]') } : null;
+    state.start = start;
+    state.end = end;
+    const existing = new Map();
+    for (const row of [...root.children]) {
+      const index = Number(row.dataset.qi) - offset;
+      if (index >= start && index < end) {
+        row.style.top = `${index * step}px`;
+        row.style.height = `${rowH}px`;
+        row.setAttribute('aria-posinset', String(index + 1));
+        row.setAttribute('aria-setsize', String(total));
+        existing.set(index, row);
+      } else row.remove();
+    }
+    const missing = [];
+    let html = '';
+    for (let index = start; index < end; index++) {
+      if (existing.has(index)) continue;
+      missing.push(index);
+      html += queueRow(Player.queue[offset + index], offset + index);
+    }
+    if (html) {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      template.content.querySelectorAll('.qi').forEach((row) => {
+        const index = Number(row.dataset.qi) - offset;
+        row.style.top = `${index * step}px`;
+        row.style.height = `${rowH}px`;
+        row.setAttribute('aria-posinset', String(index + 1));
+        row.setAttribute('aria-setsize', String(total));
+        existing.set(index, row);
+      });
+      let cursor = root.firstElementChild;
+      for (const index of missing) {
+        const row = existing.get(index);
+        while (cursor && Number(cursor.dataset.qi) - offset < index) cursor = cursor.nextElementSibling;
+        root.insertBefore(row, cursor);
+        if (cursor === row) cursor = cursor.nextElementSibling;
+      }
+    }
+    root.dataset.virtualStart = String(offset + start);
+    root.dataset.virtualEnd = String(offset + end);
+    if (focused && !root.contains(document.activeElement)) {
+      const firstVisible = Math.max(start, Math.ceil(visibleStart / step));
+      const lastVisible = Math.min(end - 1, Math.floor((visibleStart + state.viewH) / step));
+      const index = Math.max(firstVisible, Math.min(lastVisible, focused.index));
+      const row = root.querySelector(`.qi[data-qi="${offset + index}"]`);
+      const target = focused.remove ? row?.querySelector('[data-act="queue-remove"]') || row : row;
+      target?.focus({ preventScroll: true });
+    }
+  }
+
+  window.addEventListener('resize', () => {
+    if (!queueVirtual) return;
+    queueVirtual.rootTop = null;
+    scheduleQueueVirtual();
+  }, { passive: true });
+
   function renderQueue() {
     const body = $('#spBody');
+    queueVirtual = null;
     if (!Player.queue.length) {
+      queueLastIndex = Player.index;
       body.innerHTML = `<div class="empty">${icon('queue')}<div>Очередь пуста</div><button class="btn primary" data-act="wave-toggle">${icon('wave')}Включить «Музыкальную орбиту»</button></div>`;
       return;
     }
-    const row = (t, i) => `<div class="qi${i === Player.index ? ' cur' : i < Player.index ? ' past' : ''}" data-qi="${i}" data-act="queue-play">
-      <img loading="lazy" decoding="async" src="${esc(cover(t, 96))}" alt=""><div class="qt"><div class="q1">${esc(t.title)}</div><div class="q2">${esc(artistsText(t.artists))}</div></div>
-      ${i !== Player.index ? `<button class="icon-btn" data-act="queue-remove" title="Убрать">${icon('close')}</button>` : ''}</div>`;
+    const focusedQi = body.contains(document.activeElement) ? document.activeElement.closest('.qi')?.dataset.qi : null;
+    const focusedRemove = body.contains(document.activeElement) && document.activeElement.matches('[data-act="queue-remove"]');
+    const focusedClear = body.contains(document.activeElement) && document.activeElement.matches('[data-act="queue-clear"]');
+    const previousScroll = body.scrollTop;
+    const centerCurrent = queueLastIndex !== Player.index;
     const from = Math.max(0, Player.index - 3);
     const prev = Player.queue.slice(from, Player.index);
     const cur = Player.current;
-    const next = Player.queue.slice(Player.index + 1, Player.index + 151);
+    const next = Player.queue.slice(Player.index + 1);
+    const virtual = next.length >= QUEUE_VIRTUAL_MIN;
+    const shown = virtual ? next.slice(0, QUEUE_INITIAL_ROWS) : next;
     body.innerHTML = `
-      ${prev.length ? `<div class="sp-head">Ранее</div>${prev.map((t, k) => row(t, from + k)).join('')}` : ''}
-      <div class="sp-head">Сейчас играет${Player.source?.title ? ' · ' + esc(Player.source.title) : ''}</div>${cur ? row(cur, Player.index) : ''}
-      ${next.length ? `<div class="sp-head" style="display:flex;justify-content:space-between;align-items:center">Далее${Player.endless ? '' : `<button class="more" data-act="queue-clear" style="text-transform:none;letter-spacing:0;font-weight:600">Очистить</button>`}</div>${next.map((t, k) => row(t, Player.index + 1 + k)).join('')}` : ''}
+      ${prev.length ? `<div class="sp-head">Ранее</div>${prev.map((t, k) => queueRow(t, from + k)).join('')}` : ''}
+      <div class="sp-head">Сейчас играет${Player.source?.title ? ' · ' + esc(Player.source.title) : ''}</div>${cur ? queueRow(cur, Player.index) : ''}
+      ${next.length ? `<div class="sp-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Далее · ${tracksWord(next.length)}</span>${Player.endless ? '' : `<button class="more" data-act="queue-clear" style="text-transform:none;letter-spacing:0;font-weight:600">Очистить</button>`}</div><div class="q-next-list${virtual ? ' virtualized' : ''}" role="group" aria-label="Следующие треки">${shown.map((t, k) => queueRow(t, Player.index + 1 + k)).join('')}</div>` : ''}
       ${Player.endless ? `<div class="muted small" style="padding:10px 12px">${icon('sparkle')} Новые треки подбираются автоматически</div>` : ''}`;
-    const curEl = body.querySelector('.qi.cur');
-    if (curEl) curEl.scrollIntoView({ block: 'center' });
+    queueLastIndex = Player.index;
+    if (centerCurrent) body.querySelector('.qi.cur')?.scrollIntoView({ block: 'center' });
+    if (virtual) {
+      const root = body.querySelector('.q-next-list');
+      const first = root.querySelector('.qi');
+      const rowH = first.getBoundingClientRect().height || 54;
+      const gap = parseFloat(getComputedStyle(root).rowGap) || 0;
+      root.style.height = `${next.length * rowH + Math.max(0, next.length - 1) * gap}px`;
+      queueVirtual = { body, root, offset: Player.index + 1, rowH, step: rowH + gap, total: next.length, rootTop: null, viewH: body.clientHeight, start: -1, end: -1 };
+      if (queueScroller !== body) {
+        queueScroller?.removeEventListener('scroll', scheduleQueueVirtual);
+        queueScroller = body;
+        body.addEventListener('scroll', scheduleQueueVirtual, { passive: true });
+      }
+    }
+    // Восстанавливаем глубокую прокрутку только после установки полной высоты:
+    // иначе браузер обрезает её по короткой стартовой разметке и сбрасывает к началу.
+    if (!centerCurrent) body.scrollTop = Math.min(previousScroll, Math.max(0, body.scrollHeight - body.clientHeight));
+    if (queueVirtual) renderQueueVirtual();
+    if (focusedClear) body.querySelector('.qi.cur')?.focus({ preventScroll: true });
+    else if (focusedQi != null) {
+      // Если удалили последнюю видимую позицию, переносим фокус на новую последнюю,
+      // а не оставляем его у detached-кнопки с последующим сбросом на body.
+      const fallbackQi = Math.min(Number(focusedQi), Player.queue.length - 1);
+      const row = body.querySelector(`.qi[data-qi="${focusedQi}"]`) || body.querySelector(`.qi[data-qi="${fallbackQi}"]`) || body.querySelector('.qi.cur');
+      const target = focusedRemove ? row?.querySelector('[data-act="queue-remove"]') || row : row;
+      target?.focus({ preventScroll: true });
+    }
   }
 
   async function loadLyrics() {
@@ -1271,6 +1456,7 @@
     }
     App.lyrics = { trackId: t.id, data: data || 'none', loading: false, source, offset };
     lastLine = -2;
+    if (App.translation.on) await ensureTranslation();
     renderLyricsAll();
   }
   // Сдвиг времени текста для трека (если строки спешат или отстают): хранится на этом компьютере
@@ -1306,37 +1492,192 @@
   function renderLyricsAll() {
     if (App.panel === 'lyrics') renderLyricsInto($('#spBody'));
     if (lyricsInNp()) renderLyricsInto($('#npLyrics'));
-    if (App.panel === 'nova') syncLyrics(Player.audio.currentTime);
     const L = App.lyrics || {};
+    updateTranslationButtons();
     document.dispatchEvent(new CustomEvent('zg:lyrics-state', { detail: {
       trackId: L.trackId, loading: Boolean(L.loading), searching: Boolean(L.searching), source: L.source,
       synced: Boolean(L.data && L.data !== 'none' && L.data.synced), none: L.data === 'none',
     } }));
   }
+  function detectLyricsLanguage(text) {
+    const cyrillic = (text.match(/[а-яё]/gi) || []).length;
+    const letters = Math.max(1, (text.match(/[a-zа-яё]/gi) || []).length);
+    if (cyrillic >= Math.max(3, letters * 0.12)) return { source: 'ru', target: 'en' };
+    const scripts = [
+      ['ja', /[\u3040-\u30ff]/], ['ko', /[\uac00-\ud7af]/], ['zh-CN', /[\u4e00-\u9fff]/],
+      ['ar', /[\u0600-\u06ff]/], ['hi', /[\u0900-\u097f]/], ['th', /[\u0e00-\u0e7f]/],
+    ];
+    for (const [source, pattern] of scripts) if (pattern.test(text)) return { source, target: 'ru' };
+    const words = text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/);
+    const families = [
+      ['fr', ['le','la','les','des','une','est','je','tu','il','elle','nous','vous','pour','avec','pas','sur','dans','mon','ton','ce','qui','que','au','aux','du']],
+      ['es', ['el','la','los','las','de','que','y','en','un','una','por','para','con','sin','sobre','mi','tu','su','es','no']],
+      ['de', ['der','die','das','und','ist','nicht','mit','für','auf','von','zu','den','dem','ein','eine','ich','du','wir','nichts','kein']],
+      ['it', ['il','gli','le','di','che','non','per','con','da','del','della','nel','nella','un','una','io','tu','sei','sono','e','ma']],
+      ['pt', ['o','os','as','de','que','em','um','uma','para','com','sem','sobre','eu','tu','ele','ela','não','se','da','do']],
+      ['nl', ['het','de','een','van','je','ik','niet','met','voor','op','aan','dat','dit','zijn','wij','jij','en']],
+      ['pl', ['że','i','nie','jest','się','do','na','po','za','z','to','jak','co','by','być','mój','twój']],
+      ['tr', ['ve','veya','bir','bu','için','ile','de','da','mi','ben','sen','o','ne','ki','ama','çok','güzel','yok']],
+    ];
+    let best = { source: 'en', target: 'ru', score: 0 };
+    for (const [source, hints] of families) {
+      const score = words.filter((word) => hints.includes(word)).length;
+      if (score > best.score) best = { source, target: 'ru', score };
+    }
+    return best;
+  }
+
+  function updateTranslationButtons() {
+    const target = App.translation.target || detectLyricsLanguage(App.lyrics?.data?.synced ? App.lyrics.data.lines.map((line) => line.text).join('\n') : App.lyrics?.data?.text || '').target;
+    const label = App.translation.loading ? 'Перевод…' : App.translation.on ? `Перевод: ${target.toUpperCase()}` : 'Перевод';
+    for (const id of ['#npTranslateBtn', '#spTranslateBtn']) {
+      const button = $(id);
+      if (!button) continue;
+      button.classList.toggle('on', App.translation.on);
+      button.setAttribute('aria-pressed', String(App.translation.on));
+      button.setAttribute('aria-busy', String(App.translation.loading));
+      button.title = App.translation.on ? `${label} · выключить перевод` : 'Показать перевод текста песни';
+      const text = button.querySelector('.translate-label');
+      if (text) text.textContent = label;
+    }
+  }
+
+  let translationSerial = 0;
+  let translationRetry = 0;
+  let translationRetryTimer = 0;
+  function cancelTranslationRetry() {
+    if (translationRetryTimer) clearTimeout(translationRetryTimer);
+    translationRetryTimer = 0;
+  }
+  function scheduleTranslationRetry(serial, trackId, sourceKey) {
+    cancelTranslationRetry();
+    const attempt = ++translationRetry;
+    const delay = Math.min(60000, 2000 * 2 ** Math.min(5, attempt - 1));
+    App.translation.retryPending = true;
+    translationRetryTimer = setTimeout(() => {
+      translationRetryTimer = 0;
+      App.translation.retryPending = false;
+      if (serial !== translationSerial || !App.translation.on || String(Player.current?.id) !== String(trackId) || App.translation.sourceKey !== sourceKey) return;
+      ensureTranslation();
+    }, delay);
+  }
+  async function ensureTranslation() {
+    const track = Player.current;
+    if (!track || !App.translation.on) return;
+    if (String(App.translation.trackId) !== String(track.id)) {
+      cancelTranslationRetry();
+      translationRetry = 0;
+      App.translation.retryPending = false;
+    }
+    const lyrics = App.lyrics;
+    if (!lyrics || !lyrics.data || lyrics.data === 'none') {
+      translationSerial++;
+      cancelTranslationRetry();
+      App.translation.loading = false;
+      App.translation.error = 'Для этого трека нет текста';
+      updateTranslationButtons();
+      renderLyricsAll();
+      return;
+    }
+    const sourceLines = lyrics.data.synced ? lyrics.data.lines.map((line) => line.text) : String(lyrics.data.text || '').split(/\r?\n/);
+    const sourceText = sourceLines.join('\n');
+    const sourceKey = `${track.id}:${lyrics.source}:${lyrics.data.synced ? 'synced' : 'plain'}:${sourceText}`;
+    if (App.translation.trackId === track.id && App.translation.sourceKey === sourceKey
+      && (App.translation.data || App.translation.loading || App.translation.retryPending) && !App.translation.error) return;
+    const serial = ++translationSerial;
+    App.translation.trackId = track.id;
+    App.translation.sourceKey = sourceKey;
+    App.translation.data = null;
+    App.translation.loading = true;
+    App.translation.error = null;
+    App.translation.retryPending = false;
+    updateTranslationButtons();
+    renderLyricsAll();
+    try {
+      const { source, target } = detectLyricsLanguage(sourceText);
+      App.translation.target = target;
+      updateTranslationButtons();
+      const response = await window.zvuk.lyrics.translate(sourceLines, source, target);
+      App.translation.cached = Boolean(response?.cached);
+      if (serial !== translationSerial || String(App.translation.trackId) !== String(track.id) || !App.translation.on) return;
+      const translatedLines = String(response?.lines || '').split(/\r?\n/);
+      if (!translatedLines.some((line) => line.trim())) throw new Error('Пустой ответ перевода');
+      if (lyrics.data.synced) {
+        App.translation.data = {
+          ...lyrics.data,
+          lines: lyrics.data.lines.map((line, index) => ({ ...line, text: translatedLines[index] || line.text })),
+        };
+      } else {
+        App.translation.data = { ...lyrics.data, text: translatedLines.join('\n') };
+      }
+      translationRetry = 0;
+      App.translation.error = null;
+      cancelTranslationRetry();
+    } catch (error) {
+      if (serial !== translationSerial) return;
+      console.warn('Translation retry scheduled:', error?.message || error);
+      App.translation.error = 'Перевод временно недоступен. Показываем оригинал и повторим автоматически.';
+      App.translation.on = true;
+      scheduleTranslationRetry(serial, track.id, sourceKey);
+    } finally {
+      if (serial === translationSerial) {
+        App.translation.loading = false;
+        updateTranslationButtons();
+        renderLyricsAll();
+      }
+    }
+  }
+
+  async function toggleTranslation() {
+    if (!Player.current) return toast('Сначала включите трек', { iconName: 'lyrics' });
+    App.translation.on = !App.translation.on;
+    translationSerial++;
+    translationRetry = 0;
+    cancelTranslationRetry();
+    App.translation.retryPending = false;
+    App.translation.loading = false;
+    App.translation.error = null;
+    window.zvuk.settings.set({ translation: App.translation.on });
+    updateTranslationButtons();
+    if (App.translation.on) {
+      if (!App.lyrics.data || App.lyrics.data === 'none') await loadLyrics();
+      await ensureTranslation();
+    }
+    renderLyricsAll();
+  }
+
   function renderLyricsInto(el) {
     const L = App.lyrics;
-    // в полноэкранном плеере подпись источника стоит над текстом, вне зоны затухания
+    el.setAttribute('aria-busy', String(Boolean(Player.current && L.loading)));
+    // В полноэкранном плеере подпись источника стоит над текстом, вне зоны затухания.
     const inNp = el.id === 'npLyrics';
-    const src = Player.current && L.data ? lyrSource(L) : '';
+    const translated = App.translation.on && App.translation.trackId === L.trackId ? App.translation.data : null;
+    const targetLabel = App.translation.target === 'en' ? 'Английский' : 'Русский';
+    const sync = translated?.synced
+      ? `<div class="lyr-off" title="Если строки спешат или отстают от песни"><button data-act="lyr-off" data-d="-0.25" title="Показывать строки раньше на 0,25 с">−</button><b>${fmtOff(L.offset)}</b><button data-act="lyr-off" data-d="0.25" title="Показывать строки позже на 0,25 с">+</button></div>`
+      : '';
+    const src = translated ? `<div class="lyr-src">${icon('globe')}<span>Перевод: ${targetLabel}${L.source === 'lrclib' ? ' · LRCLIB' : ''}</span>${sync}</div>` : Player.current && L.data ? lyrSource(L) : '';
     if (inNp) $('#npLyrSrc').innerHTML = src;
-    const head = inNp ? '' : src;
+    const status = !inNp && App.translation.on && !translated && L.data && L.data !== 'none' && (App.translation.loading || App.translation.error)
+      ? `<div class="translation-status" role="status">${esc(App.translation.loading ? 'Переводим текст…' : App.translation.error)}</div>` : '';
+    const head = inNp ? '' : `${src}${status}`;
     if (!Player.current) el.innerHTML = `<div class="empty">${icon('lyrics')}<div>Включите трек, чтобы увидеть текст</div></div>`;
-    else if (L.loading || !L.data) el.innerHTML = `<div class="empty">${icon('lyrics')}<div>${L.searching ? 'В Zvuk текста нет — ищем в LRCLIB…' : 'Загружаем текст…'}</div></div>`;
+    else if (L.loading || !L.data) el.innerHTML = `<div class="empty" role="status">${icon('lyrics')}<div>${L.searching ? 'В Zvuk текста нет — ищем в LRCLIB…' : 'Загружаем текст…'}</div></div>`;
     else if (L.data === 'none') el.innerHTML = `<div class="empty">${icon('lyrics')}<div>Для этого трека нет текста</div></div>`;
-    else if (L.data.synced)
-      el.innerHTML = `${head}<div class="lyrics">${L.data.lines.map((l, i) => `<div class="ln" data-act="lyric-seek" data-t="${l.t}" data-li="${i}">${esc(l.text || '♪')}</div>`).join('')}</div>`;
-    else el.innerHTML = `${head}<div class="lyrics plain">${esc(L.data.text)}</div>`;
+    else if (L.data.synced) {
+      const lines = translated?.lines || L.data.lines;
+      el.innerHTML = `${head}<div class="lyrics">${lines.map((l, i) => `<div class="ln" role="button" tabindex="0" data-act="lyric-seek" data-t="${l.t}" data-li="${i}" aria-label="Перейти к ${fmtTime(l.t)}: ${esc(l.text || 'музыкальная пауза')}">${esc(l.text || '♪')}</div>`).join('')}</div>`;
+    } else el.innerHTML = `${head}<div class="lyrics plain">${esc(translated?.text || L.data.text)}</div>`;
     lastLine = -2;
     syncLyrics(Player.audio.currentTime);
   }
   let lastLine = -2;
-  let lastNovaLineKey = '';
   let userScrollAt = 0;
   ['#spBody', '#npLyrics'].forEach((s) => $(s).addEventListener('wheel', () => (userScrollAt = Date.now()), { passive: true }));
-  function syncLyrics(cur) {
+  function syncLyrics(cur, forceScroll = false) {
     const L = App.lyrics.data;
     if (!L || L === 'none' || !L.synced) return;
-    if (App.panel !== 'lyrics' && App.panel !== 'nova' && !lyricsInNp() && !Nova.wantsLyrics()) return;
+    if (App.panel !== 'lyrics' && !lyricsInNp()) return;
     cur -= App.lyrics.offset || 0; // сдвиг: строки показываются позже (+) или раньше (−)
     let idx = -1;
     let lo = 0, hi = L.lines.length - 1;
@@ -1356,22 +1697,24 @@
         el.classList.toggle('cur', i === idx);
         el.classList.toggle('past', i < idx);
       });
-      if (idx >= 0 && Date.now() - userScrollAt > 3500) {
+      if (idx >= 0 && (forceScroll || Date.now() - userScrollAt > 3500)) {
         const el = lines[idx];
         const box = root;
         const target = el.offsetTop - box.clientHeight * 0.38;
-        box.scrollTo({ top: target, behavior: 'smooth' });
+        box.scrollTo({ top: target, behavior: forceScroll ? 'auto' : 'smooth' });
       }
     }
-    const novaLineKey = `${App.lyrics.trackId}|${idx}`;
-    if (novaLineKey === lastNovaLineKey) return;
-    lastNovaLineKey = novaLineKey;
-    document.dispatchEvent(new CustomEvent('zg:lyrics-line', { detail: {
-      trackId: App.lyrics.trackId, index: idx, line: idx >= 0 ? L.lines[idx] : null,
-      previous: idx > 0 ? L.lines[idx - 1] : null, next: idx >= 0 ? L.lines[idx + 1] || null : L.lines[0] || null,
-      time: cur,
-    } }));
   }
+  let lyricsResizeRaf = 0;
+  window.addEventListener('resize', () => {
+    if (!lyricsInNp() || lyricsResizeRaf) return;
+    lyricsResizeRaf = requestAnimationFrame(() => {
+      lyricsResizeRaf = 0;
+      // Масштаб меняет высоту панели: активная строка должна остаться в рабочей области.
+      lastLine = -2;
+      syncLyrics(Player.audio.currentTime, true);
+    });
+  }, { passive: true });
 
   // ======================================================================
   // Полноэкранный плеер
@@ -1573,8 +1916,15 @@
         App.settings.lyrics = { ...(App.settings.lyrics || {}), external: on };
         window.zvuk.settings.set({ lyrics: App.settings.lyrics });
         el.classList.toggle('on', on);
+        el.setAttribute('aria-checked', String(on));
         // текущий трек перечитаем с новым режимом
         App.lyrics = { trackId: null, data: null, loading: false };
+        translationSerial++;
+        App.translation.trackId = null;
+        App.translation.sourceKey = null;
+        App.translation.data = null;
+        App.translation.loading = false;
+        App.translation.error = null;
         if (App.panel === 'lyrics' || lyricsInNp()) loadLyrics();
         break;
       }
@@ -1583,6 +1933,9 @@
         break;
       case 'nowplaying-close':
         closeNowPlaying();
+        break;
+      case 'translation-toggle':
+        await toggleTranslation();
         break;
       case 'np-lyrics':
         toggleNpLyrics();
@@ -1662,6 +2015,7 @@
         break;
       }
       case 'reload-view':
+        announce('Повторяем загрузку страницы');
         api.invalidate('');
         render(true);
         break;
@@ -1693,6 +2047,7 @@
         App.settings.liquidGlass = !App.settings.liquidGlass;
         document.body.classList.toggle('liquid-on', App.settings.liquidGlass);
         el.classList.toggle('on', App.settings.liquidGlass);
+        el.setAttribute('aria-checked', String(App.settings.liquidGlass));
         window.zvuk.settings.set({ liquidGlass: App.settings.liquidGlass });
         break;
       case 'logout': {
@@ -1743,7 +2098,7 @@
     const clr = $('#genreClear');
     if (clr) clr.classList.toggle('hidden', !(w.genres || []).length);
     const sum = $('#waveSummary');
-    if (sum) sum.textContent = UI.waveSummary(w);
+    if (sum && !sum.closest('.zero-gravity')) sum.textContent = UI.waveSummary(w);
     Views._waveTune?.(w);
     if (restart || Player.source?.kind === 'wave') {
       clearTimeout(saveWave.t);
@@ -2003,6 +2358,16 @@
   // ======================================================================
   // Горячие клавиши
   // ======================================================================
+  // Ненативные кнопки и ссылки повторяют поведение Enter / Space без двойного срабатывания плеера.
+  document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ' && e.code !== 'Space') || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if (e.target.closest('button, a, input, textarea, select, [contenteditable], [role="slider"]')) return;
+    const el = e.target.closest('[data-act][role="button"], [data-act][role="link"], .cf-item[role="button"]');
+    if (!el) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    el.click();
+  });
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest('input, textarea, [contenteditable]');
     if ((e.ctrlKey && (e.key === 'k' || e.key === 'f' || e.code === 'KeyK' || e.code === 'KeyF')) || (e.key === '/' && !typing)) {
@@ -2023,6 +2388,7 @@
     if (e.altKey && e.key === 'ArrowRight') return goForward();
     if (typing || $('#modalLayer').children.length) return;
     if (e.code === 'Space') {
+      if (e.target.closest('button, a, [role="button"], [role="link"], [role="slider"], select')) return;
       e.preventDefault();
       Player.toggle();
     } else if (e.ctrlKey && e.key === 'ArrowRight') Player.next();
@@ -2126,6 +2492,905 @@
       Player._applyVolume = () => AudioFX.setVolume(0);
       await wait(4500);
     };
+    if (['translationtest', 'translationrussian', 'translationpanel', 'translationretry'].includes(extra)) {
+      await silentPlay(0);
+      const track = Player.current;
+      const russian = extra === 'translationrussian';
+      const retry = extra === 'translationretry';
+      const panel = extra === 'translationpanel';
+      const sourceLines = russian ? ['Привет мир', 'Музыка объединяет нас'] : ['Hello world', 'Music brings us together'];
+      App.lyrics = {
+        trackId: track.id,
+        data: { synced: true, lines: sourceLines.map((text, t) => ({ t, text })) },
+        loading: false,
+        source: 'lrclib',
+        offset: 0,
+      };
+      App.translation.trackId = null;
+      App.translation.data = null;
+      App.translation.error = null;
+      App.translation.on = true;
+      const originalTranslate = window.zvuk.lyrics.translate;
+      let attempts = 0;
+      if (retry) window.zvuk.lyrics.translate = async (...args) => {
+        attempts++;
+        if (attempts === 1) throw new Error('Сервис перевода вернул HTTP 429 Too Many Requests');
+        return originalTranslate(...args);
+      };
+      await ensureTranslation();
+      const remainedEnabled = App.translation.on && !/HTTP|429/.test(App.translation.error || '');
+      if (retry) {
+        await wait(3400);
+        window.zvuk.lyrics.translate = originalTranslate;
+      }
+      Player.pause();
+      if (panel) {
+        if (App.panel !== 'lyrics') openPanel('lyrics');
+      } else {
+        NP.open();
+        if (!NP.lyricsOn) NP.toggleLyrics();
+      }
+      Player.seek(0);
+      renderLyricsAll();
+      await wait(120);
+      const lines = App.translation.data?.lines || [];
+      const source = $('#spBody .lyr-src');
+      const firstLine = $('#spBody .lyrics .ln');
+      const tabButtons = [...document.querySelectorAll('#spSeg button')].map((el) => el.getBoundingClientRect());
+      const panelLayout = panel ? {
+        bottomButtonRemoved: !$('#plTranslateBtn'),
+        sourceStatic: source && getComputedStyle(source).position === 'static',
+        noOverlap: !source || !firstLine || source.getBoundingClientRect().bottom <= firstLine.getBoundingClientRect().top + 1,
+        singleHeaderRow: tabButtons.length > 0 && Math.max(...tabButtons.map((r) => r.bottom)) - Math.min(...tabButtons.map((r) => r.top)) < 45,
+      } : null;
+      const report = {
+        target: App.translation.target,
+        enabled: App.translation.on,
+        loading: App.translation.loading,
+        cached: Boolean(App.translation.cached),
+        translated: lines.map((line) => line.text),
+        timingsPreserved: lines.length === 2 && lines.every((line, index) => line.t === index),
+        error: App.translation.error,
+        button: (panel ? $('#spTranslateBtn') : $('#npTranslateBtn')).classList.contains('on'),
+        remainedEnabled,
+        recovered: !retry || (attempts >= 2 && App.translation.on && !App.translation.loading && !App.translation.error && lines.length === 2),
+        panelLayout,
+      };
+      report.pass = report.target === (russian ? 'en' : 'ru') && report.enabled && !report.loading && report.button && report.timingsPreserved && report.remainedEnabled && report.recovered
+        && (russian ? /hello/i.test(lines[0]?.text || '') : /Привет/i.test(lines[0]?.text || '')) && lines[1]?.text !== sourceLines[1]
+        && (!panel || Object.values(panelLayout).every(Boolean));
+      console.warn(`SELFTEST ${extra}: ` + JSON.stringify(report));
+      return window.zvuk.screenshotReady(400);
+    }
+    if (extra === 'accountfavorite' || extra === 'accountlyrics') {
+      const report = { authorized: Boolean(App.profile && !App.profile.isAnonymous), fourthTrack: null, playingFourth: false };
+      const finish = () => {
+        console.warn(`SELFTEST ${extra}: ` + JSON.stringify(report));
+        return window.zvuk.screenshotReady(400);
+      };
+      if (!report.authorized) { report.reason = 'real-account-required'; return finish(); }
+      navigate('liked');
+      let row = null;
+      for (let i = 0; i < 300 && !row; i++) { row = $('#likedList .tr[data-idx="3"]'); if (!row) await wait(100); }
+      const list = row && UI.Lists.get(row.dataset.list);
+      const track = list?.tracks?.[3];
+      if (!track) { report.reason = 'fourth-track-not-loaded'; return finish(); }
+      report.fourthTrack = { title: track.title, artist: artistsText(track.artists), index: 3 };
+      Player.playList(list.tracks, 3, list.source);
+      AudioFX.setVolume(0);
+      Player._applyVolume = () => AudioFX.setVolume(0);
+      await wait(5000);
+      report.playingFourth = String(Player.current?.id || '') === String(track.id) && Boolean(Player.audio.src);
+      App.lyrics = { trackId: null, data: null, loading: false };
+      App.translation.trackId = null;
+      App.translation.data = null;
+      App.translation.error = null;
+      App.translation.on = true;
+      await loadLyrics();
+      const sourceLyrics = App.lyrics?.data;
+      if (sourceLyrics && sourceLyrics !== 'none') {
+        await ensureTranslation();
+        const originalLines = sourceLyrics.synced ? sourceLyrics.lines : null;
+        const translatedLines = App.translation.data?.lines || null;
+        report.translation = {
+          available: true,
+          enabled: App.translation.on,
+          target: App.translation.target,
+          timingsPreserved: !originalLines || (translatedLines?.length === originalLines.length && translatedLines.every((line, index) => line.t === originalLines[index].t)),
+          changed: sourceLyrics.synced
+            ? Boolean(translatedLines?.some((line, index) => line.text && line.text !== originalLines[index]?.text))
+            : Boolean(App.translation.data?.text && App.translation.data.text !== sourceLyrics.text),
+          error: App.translation.error,
+        };
+      } else report.translation = { available: false };
+      if (extra === 'accountlyrics') {
+        NP.open();
+        if (!NP.lyricsOn) NP.toggleLyrics();
+        renderLyricsAll();
+        report.pass = report.authorized && report.playingFourth && (!report.translation.available || (report.translation.enabled && report.translation.changed && report.translation.timingsPreserved));
+        return finish();
+      }
+      navigate('pulse');
+      for (let i = 0; i < 150 && !window.__pulseTest; i++) await wait(100);
+      const game = window.__pulseTest;
+      if (!game) { report.reason = 'pulse-not-ready'; return finish(); }
+      for (const difficulty of ['hard', 'expert']) {
+        game.setDifficulty(difficulty);
+        const started = await game.start();
+        const m = game.metrics();
+        report[difficulty] = { started, state: game.state, notes: m.chartNotes, lanes: m.laneCount, buttons: document.querySelectorAll('[data-lane]').length, bpm: m.bpm, onsets: m.onsets, method: m.method };
+      }
+      await wait(3400);
+      const upcoming = game.metrics().nextNote;
+      if (upcoming) { Player.seek(Math.max(0, upcoming.time - .7)); await wait(150); }
+      report.expert.playing = game.state === 'play';
+      report.pass = report.authorized && report.playingFourth && report.hard.started && report.expert.started
+        && report.hard.notes > 0 && report.expert.notes > report.hard.notes && report.hard.lanes === 4
+        && report.expert.lanes === 5 && report.expert.buttons === 5 && report.expert.playing
+        && (!report.translation.available || (report.translation.enabled && report.translation.changed && report.translation.timingsPreserved));
+      return finish();
+    }
+    if (['galaxyonly', 'galaxypan', 'galaxyperf', 'galaxyloopfirst', 'galaxyloopmerge', 'galaxyloopmiddle', 'galaxylooplast'].includes(extra)) {
+      startMyWave();
+      AudioFX.setVolume(0);
+      Player._applyVolume = () => AudioFX.setVolume(0);
+      await wait(5200);
+      if (!document.body.classList.contains('wave-focus')) setWaveFocus(true);
+      let stats = null;
+      for (let i = 0; i < 100; i++) {
+        stats = $('.wv-hero')?._orbit3d?.getStats?.() || null;
+        if (stats?.asset === 'glb-morph-points' && stats.points === 30000) break;
+        await wait(150);
+      }
+      if (extra === 'galaxypan') {
+        const before = $('.wv-hero')._orbit3d.getStats();
+        const rect = $('.wv-hero canvas').getBoundingClientRect();
+        const x = rect.left + rect.width * .55, y = rect.top + rect.height * .48;
+        await window.zvuk.debug.mouse(x, y);
+        await window.zvuk.debug.mouse(x, y, 'rightPressed');
+        for (let step = 1; step <= 5; step++) {
+          await window.zvuk.debug.mouse(x + step * 14, y - step * 7, 'rightDrag');
+          await wait(35);
+        }
+        await window.zvuk.debug.mouse(x + 70, y - 35, 'rightReleased');
+        await wait(600);
+        const after = $('.wv-hero')._orbit3d.getStats();
+        const distance = Math.hypot(...(after.cameraTarget || [0, 0, 0]).map((value, index) => value - (before.cameraTarget || [0, 0, 0])[index]));
+        const report = { panEnabled: after.panEnabled, distance, before: before.cameraTarget, after: after.cameraTarget };
+        report.pass = report.panEnabled && distance > .02;
+        console.warn('SELFTEST galaxypan: ' + JSON.stringify(report));
+        return window.zvuk.screenshotReady(300);
+      }
+      if (extra === 'galaxyperf') {
+        Custom.set({ scale: 1.25 }, false);
+        await window.zvuk.debug.resize(980, 640);
+        await wait(1400);
+        const orbit = $('.wv-hero')._orbit3d;
+        const before = orbit.getStats();
+        const intervals = [];
+        const longTasks = [];
+        const observer = new PerformanceObserver((list) => longTasks.push(...list.getEntries().map((entry) => entry.duration)));
+        try { observer.observe({ type: 'longtask', buffered: false }); } catch {}
+        let previous = 0;
+        let sampling = true;
+        const sample = (now) => {
+          if (!sampling) return;
+          if (previous) intervals.push(now - previous);
+          previous = now;
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        const started = performance.now();
+        await wait(6000);
+        sampling = false;
+        observer.disconnect();
+        const after = orbit.getStats();
+        const elapsed = performance.now() - started;
+        const sorted = intervals.slice(1).sort((a, b) => a - b);
+        const panelRect = $('.wv-copy').getBoundingClientRect();
+        const insidePanel = (r) => r.left >= panelRect.left - 2 && r.right <= panelRect.right + 2 && r.top >= panelRect.top - 2 && r.bottom <= panelRect.bottom + 2;
+        const titleRange = document.createRange();
+        titleRange.selectNodeContents($('.wv-title'));
+        const canvasRect = $('.wv-3d-canvas').getBoundingClientRect();
+        const layout = {
+          titleFontCompact: parseFloat(getComputedStyle($('.wv-title')).fontSize) <= 36,
+          titleInside: insidePanel(titleRange.getBoundingClientRect()),
+          coverInside: insidePanel($('.wv-now img').getBoundingClientRect()),
+          controlsInside: $$('.wv-focus-transport, .wv-focus-volume, .wv-focus-seek').every((el) => insidePanel(el.getBoundingClientRect())),
+          canvasInside: canvasRect.left >= -2 && canvasRect.right <= innerWidth + 2 && canvasRect.top >= -2 && canvasRect.bottom <= innerHeight + 2,
+        };
+        const report = {
+          layout,
+          asset: after.asset, points: after.points, uncapped: after.uncapped, nativeFps: after.nativeFps, frameSkip: after.frameSkip, effectiveFpsCap: after.effectiveFpsCap,
+          renderedFps: (after.frames - before.frames) * 1000 / elapsed,
+          measuredFps: after.measuredFps, frameP95: after.frameP95, frameMax: after.frameMax, renderMs: after.renderMs,
+          rafP95: sorted[Math.floor(sorted.length * .95)], rafMax: Math.max(...sorted), longTasks,
+          animationAdvanced: after.galaxyTime - before.galaxyTime,
+        };
+        const frameLimit = after.nativeFps > 100 ? 12 : 20;
+        report.pass = report.asset === 'glb-morph-points' && report.points === 30000 && report.uncapped === true && after.fpsCap === 0 && after.frameSkip === 1 &&
+          after.effectiveFpsCap === after.nativeFps && report.nativeFps > 0 && report.renderedFps >= after.nativeFps * .85 &&
+          report.frameP95 <= frameLimit && report.rafP95 <= frameLimit && report.longTasks.length === 0 && report.animationAdvanced > 0 && Object.values(report.layout).every(Boolean);
+        console.warn(`SELFTEST galaxyperf: ${JSON.stringify(report)}`);
+        return window.zvuk.screenshotReady(350);
+      }
+      if (extra !== 'galaxyonly') {
+        const seconds = extra === 'galaxyloopfirst' ? 0 : extra === 'galaxyloopmerge' ? 8 : extra === 'galaxyloopmiddle' ? 24 : 48;
+        const capture = $('.wv-hero')._orbit3d.captureAt(seconds);
+        console.warn('GALAXY_CAPTURE: ' + JSON.stringify(capture));
+        return window.zvuk.screenshotReady(100);
+      }
+        await wait(5200);
+        const before = $('.wv-hero')?._orbit3d?.getStats?.() || {};
+        await wait(3600);
+        const after = $('.wv-hero')?._orbit3d?.getStats?.() || {};
+        const exitRect = $('#waveFocusBtn').getBoundingClientRect();
+        const report = {
+          asset: after.asset,
+          points: after.points,
+          worldCount: after.worldCount,
+          energy: +(after.galaxyEnergy || 0).toFixed(3),
+          animationAdvanced: (after.galaxyTime || 0) > (before.galaxyTime || 0),
+          calls: after.calls,
+          renderMs: +(after.renderMs || 0).toFixed(2),
+          minZoomDistance: after.minZoomDistance,
+          pixelRatio: after.pixelRatio,
+          pixels: after.pixels,
+          fpsCap: after.fpsCap,
+          uncapped: after.uncapped === true,
+          measuredFps: +(after.measuredFps || 0).toFixed(1),
+          frameP95: +(after.frameP95 || 0).toFixed(1),
+          frameMax: +(after.frameMax || 0).toFixed(1),
+          framesOver25: after.framesOver25,
+          frameSamples: after.frameSamples,
+          exitRight: Math.round(exitRect.right),
+          exitClear: exitRect.right <= innerWidth - 138,
+          debug: after.debug,
+        };
+        report.pass = report.asset === 'glb-morph-points' && report.points === 30000 && report.worldCount === 0 && report.energy > 0 && report.animationAdvanced && report.minZoomDistance <= 2 && report.exitClear && report.fpsCap === 0 && report.uncapped && report.measuredFps >= 50;
+        console.warn('SELFTEST galaxyonly: ' + JSON.stringify(report));
+        return window.zvuk.screenshotReady(500);
+    }
+    if (extra === 'queuemodes') {
+      const saved = { queue: Player.queue, original: Player.original, index: Player.index, source: Player.source, shuffle: Player.shuffle, load: Player._load };
+      const restore = () => {
+        Player.queue = saved.queue; Player.original = saved.original; Player.index = saved.index;
+        Player.source = saved.source; Player.shuffle = saved.shuffle; Player._load = saved.load; Player.emit('queue');
+      };
+      try {
+        const tracks = Array.from({ length: 6 }, (_, i) => ({ id: `audit-queue-${i}`, title: `Queue ${i}`, artists: [], duration: 100 }));
+        Player._load = function (i) { this.index = i; };
+        Player.shuffle = false;
+        Player.playList(tracks, 0, { kind: 'list', title: 'Queue audit' });
+        Player.toggleShuffle();
+        const removed = Player.queue[2]?.id;
+        Player.removeAt(2);
+        const removedBefore = Player.queue.some((track) => track.id === removed);
+        Player.toggleShuffle();
+        const removedStayedRemoved = !Player.queue.some((track) => track.id === removed);
+        Player.toggleShuffle();
+        Player.clearUpcoming();
+        const clearedBefore = Player.queue.length;
+        Player.toggleShuffle();
+        const clearStayedCleared = Player.queue.length === clearedBefore;
+        const report = { removed, removedBefore, removedStayedRemoved, clearedBefore, clearStayedCleared };
+        report.pass = !removedBefore && removedStayedRemoved && clearStayedCleared;
+        console.warn('SELFTEST queuemodes: ' + JSON.stringify(report));
+      } finally { restore(); }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'playererror') {
+      await silentPlay(0);
+      const audio = Player.audio;
+      const saved = { play: audio.play, call: window.zvuk.call, retried: Player._retried };
+      let playCalls = 0;
+      audio.pause();
+      audio.play = () => { playCalls++; return Promise.resolve(); };
+      window.zvuk.call = async (method, ...args) => method === 'getStream'
+        ? { url: audio.src, quality: Player.quality, preview: false }
+        : saved.call(method, ...args);
+      Player._retried = false;
+      try {
+        await Player._error();
+        const report = { pausedBefore: true, playCalls, pass: playCalls === 0 };
+        console.warn('SELFTEST playererror: ' + JSON.stringify(report));
+      } finally {
+        audio.play = saved.play; window.zvuk.call = saved.call; Player._retried = saved.retried;
+      }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'playlistcollection') {
+      const saved = { collection: App.collection, playlists: App.playlists, likes: App.likes.playlist, call: window.zvuk.call, demo: App.demo };
+      const id = 'synthetic-playlist-audit';
+      App.collection = { tracks: [], releases: [], artists: [], playlists: [] };
+      App.playlists = [];
+      App.likes.playlist = new Set();
+      App.demo = false;
+      window.zvuk.call = async (method) => {
+        if (method === 'like' || method === 'unlike') return true;
+        if (method === 'getPlaylistsShort') return App.collection.playlists.includes(id) ? [{ id, title: 'Audit playlist', userId: App.profile?.id, trackCount: 0 }] : [];
+        if (method === 'getCollectionIds') return { tracks: [], releases: [], artists: [], playlists: [] };
+        return null;
+      };
+      try {
+        await App.toggleLike('playlist', id);
+        const added = App.collection.playlists.includes(id) && App.playlists.some((playlist) => String(playlist.id) === id);
+        await App.toggleLike('playlist', id);
+        const removed = !App.collection.playlists.includes(id) && !App.playlists.some((playlist) => String(playlist.id) === id);
+        const report = { added, removed, pass: added && removed };
+        console.warn('SELFTEST playlistcollection: ' + JSON.stringify(report));
+      } finally {
+        App.collection = saved.collection; App.playlists = saved.playlists; App.likes.playlist = saved.likes;
+        window.zvuk.call = saved.call; App.demo = saved.demo;
+      }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'a11ysettings') {
+      const ranges = $$('#view input[type="range"]');
+      const switches = $$('#view button.switch');
+      const unnamedRanges = ranges.filter((el) => !el.getAttribute('aria-label')?.trim()).length;
+      const unnamedSwitches = switches.filter((el) => !el.getAttribute('aria-label')?.trim()).length;
+      const badRoles = switches.filter((el) => el.getAttribute('role') !== 'switch').length;
+      const badStates = switches.filter((el) => el.getAttribute('aria-checked') !== String(el.classList.contains('on'))).length;
+      const missingValues = ranges.filter((el) => !el.getAttribute('aria-valuetext')?.trim()).length;
+      const report = { ranges: ranges.length, switches: switches.length, unnamedRanges, unnamedSwitches, badRoles, badStates, missingValues };
+      report.pass = ranges.length > 0 && switches.length > 0 && unnamedRanges + unnamedSwitches + badRoles + badStates + missingValues === 0;
+      console.warn('SELFTEST a11ysettings: ' + JSON.stringify(report));
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'a11ysliders') {
+      const key = (el, value) => el.dispatchEvent(new KeyboardEvent('keydown', { key: value, code: value, bubbles: true, cancelable: true }));
+      const saved = { eq: structuredClone(AudioFX.eq), volume: Player.volume, muted: Player.muted, time: Player.audio.currentTime || 0, playing: Player.playing, index: Player.index };
+      try {
+        AudioFX.setLocked(false);
+        AudioFX.setBand(0, 0);
+        const band = $('#view .vs[data-band="0"]');
+        band.focus();
+        key(band, 'ArrowUp');
+        const arrow = AudioFX.eq.bands[0] === 0.5 && band.getAttribute('aria-valuenow') === '0.5';
+        key(band, 'End');
+        const end = AudioFX.eq.bands[0] === 12;
+        key(band, 'Home');
+        const home = AudioFX.eq.bands[0] === -12;
+        key(band, '0');
+        key(band, 'PageUp');
+        const page = AudioFX.eq.bands[0] === 2;
+        AudioFX.setLocked(true);
+        key(band, 'ArrowUp');
+        const locked = AudioFX.eq.bands[0] === 2 && band.getAttribute('aria-disabled') === 'true';
+        AudioFX.setLocked(false);
+        Player.setVolume(0.4);
+        const volume = $('#vol');
+        volume.focus();
+        key(volume, 'ArrowRight');
+        const volumeArrow = Math.abs(Player.volume - 0.41) < 0.001 && volume.getAttribute('aria-valuenow') === '41';
+        key(volume, 'End');
+        const volumeEnd = Player.volume === 1 && volume.getAttribute('aria-valuetext') === '100%';
+        key(volume, 'Home');
+        const volumeHome = Player.volume === 0;
+        const seek = $('#seek');
+        seek.focus();
+        key(seek, 'Home');
+        key(seek, 'ArrowRight');
+        const seekKeyboard = Number(seek.getAttribute('aria-valuenow')) > 0 && seek.getAttribute('aria-valuetext')?.includes(' из ');
+        const noGlobalNext = Player.index === saved.index && Player.playing === saved.playing;
+        const report = { arrow, end, home, page, locked, volumeArrow, volumeEnd, volumeHome, seekKeyboard, noGlobalNext };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST a11ysliders: ' + JSON.stringify(report));
+      } finally {
+        Object.assign(AudioFX.eq, saved.eq);
+        AudioFX._changed();
+        Player.setVolume(saved.volume);
+        Player.muted = saved.muted;
+        Player._applyVolume();
+        if (Number.isFinite(saved.time)) Player.seek(saved.time);
+      }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'a11ylists') {
+      const playList = Player.playList;
+      const playing = Player.playing;
+      let activations = 0;
+      Player.playList = () => { activations++; };
+      try {
+        const rows = $$('#view .tr[data-track]');
+        if (rows.length < 2) throw new Error('Недостаточно треков для клавиатурной проверки');
+        const first = rows[0].querySelector('.n');
+        first.focus();
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+        const enter = activations === 1;
+        const second = rows[1].querySelector('.n');
+        second.focus();
+        second.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+        const space = activations === 2 && Player.playing === playing;
+        const artist = rows[0].querySelector('[data-view="artist"]');
+        artist.focus();
+        artist.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+        await wait(500);
+        const artistLink = App.route?.view === 'artist';
+        const report = { enter, space, artistLink };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST a11ylists: ' + JSON.stringify(report));
+      } finally { Player.playList = playList; }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'livefeedback') {
+      toast('Проверочное уведомление');
+      toast('Проверочная ошибка сети', { error: true });
+      const normal = $('.toast:not(.err)');
+      const failure = $('.toast.err');
+      const toastRoles = normal?.getAttribute('role') === 'status' && normal?.getAttribute('aria-atomic') === 'true' && failure?.getAttribute('role') === 'alert' && failure?.getAttribute('aria-atomic') === 'true';
+      announce('Одно и то же');
+      await wait(80);
+      const first = $('#srStatus').textContent === 'Одно и то же';
+      announce('Одно и то же');
+      const cleared = $('#srStatus').textContent === '';
+      await wait(80);
+      const repeated = cleared && $('#srStatus').textContent === 'Одно и то же';
+      announce('Первое');
+      announce('Второе');
+      await wait(80);
+      const latest = $('#srStatus').textContent === 'Второе';
+      navigate('settings');
+      for (let i = 0; i < 30 && $('#ytCard')?.getAttribute('aria-busy') !== 'false'; i++) await wait(100);
+      const updateStatus = $('#updLine')?.getAttribute('role') === 'status' && $('#ytCard')?.getAttribute('aria-busy') === 'false';
+      const report = { toastRoles, first, repeated, latest, updateStatus };
+      report.pass = Object.values(report).every(Boolean);
+      console.warn('SELFTEST livefeedback: ' + JSON.stringify(report));
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'busyfeedback') {
+      const raw = window.zvuk.call;
+      try {
+        api.invalidate('search:');
+        window.zvuk.call = (method, ...args) => method === 'search'
+          ? new Promise((resolve, reject) => setTimeout(() => raw(method, ...args).then(resolve, reject), 450))
+          : raw(method, ...args);
+        navigate('search', { q: 'Imagine' });
+        await wait(90);
+        const pageBusy = $('#view')?.getAttribute('aria-busy') === 'true';
+        await wait(1000);
+        const pageReady = $('#view')?.getAttribute('aria-busy') === 'false' && $('#srStatus').textContent.includes('Страница загружена');
+        const release = await api('getRelease', '6233892');
+        Player.cue(release.tracks, 0, 0, { kind: 'list', title: release.title });
+        window.zvuk.call = (method, ...args) => method === 'getLyrics'
+          ? new Promise((resolve, reject) => setTimeout(() => raw(method, ...args).then(resolve, reject), 450))
+          : raw(method, ...args);
+        App.openPanel('lyrics');
+        await wait(90);
+        const lyricsBusy = $('#spBody')?.getAttribute('aria-busy') === 'true' && $('#spBody [role="status"]')?.textContent.includes('Загружаем текст');
+        await wait(1000);
+        const lyricsReady = $('#spBody')?.getAttribute('aria-busy') === 'false' && $$('#spBody .ln').length > 0;
+        const report = { pageBusy, pageReady, lyricsBusy, lyricsReady };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST busyfeedback: ' + JSON.stringify(report));
+      } finally {
+        window.zvuk.call = raw;
+        closePanel();
+      }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'networkfeedback') {
+      const raw = window.zvuk.call;
+      try {
+        api.invalidate('getRelease:');
+        window.zvuk.call = async (method, ...args) => {
+          if (method === 'getRelease') throw new Error('Сеть недоступна — проверка восстановления');
+          return raw(method, ...args);
+        };
+        navigate('release', { id: '6233892' });
+        await wait(600);
+        const alert = $('#view [role="alert"]');
+        const failure = Boolean(alert && alert.textContent.includes('Сеть недоступна') && $('#view').getAttribute('aria-busy') === 'false' && $('[data-act="reload-view"]'));
+        window.zvuk.call = (method, ...args) => method === 'getRelease'
+          ? new Promise((resolve, reject) => setTimeout(() => raw(method, ...args).then(resolve, reject), 300))
+          : raw(method, ...args);
+        $('[data-act="reload-view"]').click();
+        await wait(80);
+        const retryAnnounced = $('#srStatus').textContent.includes('Повторяем загрузку');
+        await wait(1000);
+        const recovered = !$('#view [role="alert"]') && $$('#view .tr[data-track]').length > 0 && $('#view').getAttribute('aria-busy') === 'false' && $('#srStatus').textContent.includes('Страница загружена');
+        const report = { failure, retryAnnounced, recovered };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST networkfeedback: ' + JSON.stringify(report));
+      } finally { window.zvuk.call = raw; }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'busyvisual' || extra === 'busyvisualnarrow') {
+      const raw = window.zvuk.call;
+      api.invalidate('search:');
+      window.zvuk.call = (method, ...args) => method === 'search'
+        ? new Promise((resolve, reject) => setTimeout(() => raw(method, ...args).then(resolve, reject), 1400))
+        : raw(method, ...args);
+      if (extra.endsWith('narrow')) await window.zvuk.debug.resize(980, 640);
+      navigate('search', { q: 'Imagine' });
+      await wait(140);
+      const busy = $('#view')?.getAttribute('aria-busy') === 'true' && Boolean($('#view .skel'));
+      console.warn('SELFTEST ' + extra + ': ' + JSON.stringify({ busy, pass: busy }));
+      window.zvuk.call = raw;
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'networkvisual' || extra === 'networkvisualnarrow') {
+      const raw = window.zvuk.call;
+      api.invalidate('getRelease:');
+      window.zvuk.call = async (method, ...args) => {
+        if (method === 'getRelease') throw new Error('Сеть недоступна — проверка восстановления');
+        return raw(method, ...args);
+      };
+      if (extra.endsWith('narrow')) await window.zvuk.debug.resize(980, 640);
+      navigate('release', { id: '6233892' });
+      await wait(600);
+      const alert = $('#view [role="alert"]');
+      const pass = Boolean(alert && alert.textContent.includes('Сеть недоступна') && $('#view').getAttribute('aria-busy') === 'false' && $('[data-act="reload-view"]'));
+      console.warn('SELFTEST ' + extra + ': ' + JSON.stringify({ alert: Boolean(alert), pass }));
+      window.zvuk.call = raw;
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'menufocus') {
+      const key = (value, options = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: value, code: value === ' ' ? 'Space' : value, bubbles: true, cancelable: true, ...options }));
+      const trigger = document.createElement('button');
+      trigger.className = 'btn';
+      trigger.textContent = 'Проверка меню';
+      $('#view').appendChild(trigger);
+      let selected = 0;
+      const open = () => openMenu(420, 240, [
+        { label: 'Первый', onClick: () => selected++ },
+        { label: 'Второй', onClick: () => selected += 10 },
+        { label: 'Подменю', sub: [{ label: 'Внутри 1' }, { label: 'Внутри 2' }] },
+      ]);
+      trigger.focus();
+      open();
+      const initial = document.activeElement?.getAttribute('role') === 'menuitem' && document.activeElement.textContent === 'Первый' && document.activeElement.tabIndex === 0;
+      key('ArrowDown');
+      const down = document.activeElement.textContent === 'Второй';
+      key('End');
+      const end = document.activeElement.textContent === 'Подменю';
+      key('Home');
+      const home = document.activeElement.textContent === 'Первый';
+      const parent = $$('.mi').find((el) => el.textContent === 'Подменю');
+      parent.focus();
+      key('ArrowRight');
+      const submenu = document.activeElement.textContent === 'Внутри 1' && parent.getAttribute('aria-expanded') === 'true' && $('.ctx.sub')?.getAttribute('role') === 'menu';
+      key('ArrowDown');
+      const submenuDown = document.activeElement.textContent === 'Внутри 2';
+      key('ArrowLeft');
+      const back = document.activeElement === parent && !$('.ctx.sub') && parent.getAttribute('aria-expanded') === 'false';
+      key('ArrowRight');
+      key('Escape');
+      const escape = !$('.ctx') && document.activeElement === trigger;
+      open();
+      key('Tab');
+      const tab = !$('.ctx') && document.activeElement === trigger;
+      open();
+      $('.mi').click();
+      const selection = selected === 1 && !$('.ctx') && document.activeElement === trigger;
+      const report = { initial, down, end, home, submenu, submenuDown, back, escape, tab, selection };
+      report.pass = Object.values(report).every(Boolean);
+      console.warn('SELFTEST menufocus: ' + JSON.stringify(report));
+      open();
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'dialogfocus') {
+      const key = (value, options = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: value, code: value, bubbles: true, cancelable: true, ...options }));
+      const trigger = document.createElement('button');
+      trigger.className = 'btn';
+      trigger.textContent = 'Открыть диалог';
+      $('#view').appendChild(trigger);
+      trigger.focus();
+      let promise = modal({ title: 'Проверка фокуса', text: 'Tab остаётся внутри диалога.', input: 'Текст', okText: 'Сохранить' });
+      await wait(60);
+      const initial = document.activeElement?.matches('.modal input') && $('.modal[role="dialog"]')?.getAttribute('aria-modal') === 'true';
+      $('.modal [type="submit"]').focus();
+      key('Tab');
+      const tabCycle = document.activeElement?.matches('.modal input');
+      key('Tab', { shiftKey: true });
+      const shiftCycle = document.activeElement?.matches('.modal [type="submit"]');
+      key('Escape');
+      const cancelled = await promise === null && document.activeElement === trigger && !$('.modal-back');
+      promise = modal({ title: 'Имя плейлиста', input: 'Старое', okText: 'Сохранить' });
+      await wait(50);
+      $('.modal input').value = 'Новое';
+      $('.modal').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      const submitted = await promise === 'Новое' && document.activeElement === trigger;
+      App.whatsNew(true, '3.0.0');
+      await wait(60);
+      const whatsInitial = document.activeElement?.matches('.wn [data-wn="close"]') && $('.wn[role="dialog"]')?.getAttribute('aria-modal') === 'true';
+      $('.wn-foot [data-wn="close"]').focus();
+      key('Tab');
+      const whatsTab = document.activeElement?.matches('.wn-head [data-wn="close"]');
+      key('Tab', { shiftKey: true });
+      const whatsShift = document.activeElement?.matches('.wn-foot [data-wn="close"]');
+      key('Escape');
+      await wait(340);
+      const whatsEscape = !$('.wn-back') && document.activeElement === trigger;
+      const report = { initial, tabCycle, shiftCycle, cancelled, submitted, whatsInitial, whatsTab, whatsShift, whatsEscape };
+      report.pass = Object.values(report).every(Boolean);
+      console.warn('SELFTEST dialogfocus: ' + JSON.stringify(report));
+      App.whatsNew(true, '3.0.0');
+      return window.zvuk.screenshotReady(350);
+    }
+    if (extra === 'eqdialogfocus') {
+      const key = (value, options = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: value, code: value, bubbles: true, cancelable: true, ...options }));
+      const release = await api('getRelease', '6233892');
+      Player.cue(release.tracks, 0, 0, { kind: 'list', title: release.title });
+      NP.open();
+      await wait(700);
+      document.querySelector('#npEqBtn').focus();
+      NP.toggleEq();
+      await wait(60);
+      const initial = document.activeElement?.dataset.ne === 'on' && document.querySelector('#npEqBtn').getAttribute('aria-expanded') === 'true';
+      $('[data-ne="full"]').focus();
+      key('Tab');
+      const tabCycle = document.activeElement?.dataset.ne === 'on';
+      key('Tab', { shiftKey: true });
+      const shiftCycle = document.activeElement?.dataset.ne === 'full';
+      key('Escape');
+      const escape = NP.eqOpen === false && document.activeElement === document.querySelector('#npEqBtn') && NP.isOpen;
+      const visible = ClipOffer.clipVisible;
+      const bg = App.settings.viz.bg;
+      let offerEscape = false, playerReturn = false;
+      try {
+        App.settings.viz.bg = 'clip';
+        ClipOffer.clipVisible = () => true;
+        document.querySelector('#npEqBtn').focus();
+        ClipOffer.show(Player.current, { sync: true });
+        const offer = ClipOffer.el;
+        const offerInitial = Boolean(offer && offer.getAttribute('aria-label') && offer.contains(document.activeElement) === false);
+        offer.querySelector('[data-co="ok"]').focus();
+        key('Tab');
+        const offerTab = document.activeElement === offer.querySelector('[data-co="close"]');
+        key('Escape');
+        offerEscape = offerInitial && offerTab && !ClipOffer.el && document.activeElement === document.querySelector('#npEqBtn');
+        NP.toggleEq();
+        $('[data-ne="on"]').focus();
+        NP.close();
+        await wait(430);
+        playerReturn = !NP.isOpen && document.activeElement === document.querySelector('.pl-cover');
+        const report = { initial, tabCycle, shiftCycle, escape, offerEscape, playerReturn };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST eqdialogfocus: ' + JSON.stringify(report));
+      } finally {
+        ClipOffer.clipVisible = visible;
+        App.settings.viz.bg = bg;
+        ClipOffer.hide(true);
+      }
+      NP.open();
+      NP.toggleEq();
+      return window.zvuk.screenshotReady(350);
+    }
+    if (extra === 'focuspopular') {
+      for (let i = 0; i < 80 && $$('.tp-card').length < 3; i++) await wait(100);
+      const cards = $$('.tp-card');
+      const semantics = cards.length === 3 && cards.every((el) => el.getAttribute('role') === 'button' && el.tabIndex === 0 && el.getAttribute('aria-label')?.startsWith('Слушать:'));
+      const playList = Player.playList;
+      let activated = -1;
+      Player.playList = (tracks, index) => { activated = index; };
+      try {
+        cards[1]?.focus();
+        cards[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+        const report = { semantics, activated: activated === 1 };
+        report.pass = Object.values(report).every(Boolean);
+        console.warn('SELFTEST focuspopular: ' + JSON.stringify(report));
+      } finally { Player.playList = playList; }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'focussearch') {
+      const card = $('.top-card');
+      const semantics = Boolean(card && card.getAttribute('role') === 'button' && card.tabIndex === 0 && card.getAttribute('aria-label')?.trim());
+      const kind = card?.dataset.kind;
+      card?.focus();
+      card?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+      await wait(500);
+      const activated = Boolean(kind && App.route?.view === kind);
+      const report = { semantics, activated, kind };
+      report.pass = Object.entries(report).filter(([key]) => key !== 'kind').every(([, value]) => value === true);
+      console.warn('SELFTEST focussearch: ' + JSON.stringify(report));
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'focusqueue' || extra === 'focuslyrics' || extra === 'focuscarousel') {
+      const saved = { playAt: Player.playAt, toggle: Player.toggle, seek: Player.seek };
+      const restore = () => {
+        Player.playAt = saved.playAt; Player.toggle = saved.toggle; Player.seek = saved.seek;
+      };
+      try {
+        const release = await api('getRelease', '6233892');
+        const tracks = release.tracks.map((t) => ({ ...t, release: t.release || { id: release.id, title: release.title, image: release.image } }));
+        Player.cue(tracks, 0, 0, { kind: 'list', title: release.title });
+        await wait(500);
+        if (extra === 'focusqueue') {
+          openPanel('queue');
+          await wait(400);
+          const rows = $$('#spBody .qi');
+          const link = $('#plTitle .lnk');
+          const semantics = rows.length > 1 && rows.every((el) => el.getAttribute('role') === 'button' && el.tabIndex === 0 && el.getAttribute('aria-label')?.trim()) && link?.getAttribute('role') === 'link' && link?.tabIndex === 0;
+          let activated = -1;
+          Player.playAt = (index) => { activated = index; };
+          rows[1].focus();
+          rows[1].dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+          const space = activated === 1;
+          Player.emit('queue');
+          await wait(50);
+          const focusPreserved = document.activeElement?.classList.contains('qi') && document.activeElement.dataset.qi === '1';
+          link.focus();
+          link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+          await wait(200);
+          const playerLink = App.route?.view === 'release';
+          const report = { semantics, space, focusPreserved, playerLink };
+          report.pass = Object.values(report).every(Boolean);
+          console.warn('SELFTEST focusqueue: ' + JSON.stringify(report));
+        } else if (extra === 'focuslyrics') {
+          openPanel('lyrics');
+          for (let i = 0; i < 80 && !$('#spBody .ln'); i++) await wait(100);
+          const lines = $$('#spBody .ln');
+          const semantics = lines.length > 1 && lines.every((el) => el.getAttribute('role') === 'button' && el.tabIndex === 0 && el.getAttribute('aria-label')?.startsWith('Перейти к'));
+          let target = null;
+          Player.seek = (value) => { target = value; };
+          lines[1].focus();
+          const expected = Number(lines[1].dataset.t) + (App.lyrics.offset || 0);
+          lines[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+          const lyricSeek = target === expected;
+          const report = { semantics, lyricSeek, lines: lines.length };
+          report.pass = semantics && lyricSeek;
+          console.warn('SELFTEST focuslyrics: ' + JSON.stringify(report));
+        } else {
+          NP.open();
+          await wait(1000);
+          const cards = $$('.cf-item').filter((el) => !el.classList.contains('recycling') && Number(getComputedStyle(el).opacity) > 0.02);
+          const semantics = cards.length > 1 && cards.every((el) => el.getAttribute('role') === 'button' && el.tabIndex === 0 && el.getAttribute('aria-label')?.trim() && el.getAttribute('aria-hidden') === 'false');
+          const hiddenExcluded = $$('.cf-item[aria-hidden="true"]').every((el) => el.tabIndex === -1);
+          let toggles = 0, activated = -1;
+          Player.toggle = () => { toggles++; };
+          Player.playAt = (index) => { activated = index; };
+          const current = $('.cf-item.cur');
+          current.focus();
+          current.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+          const currentToggle = toggles === 1;
+          const side = cards.find((el) => el !== current);
+          side.focus();
+          side.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+          const sideActivate = activated === Number(side.dataset.qi);
+          const report = { semantics, hiddenExcluded, currentToggle, sideActivate, visibleCards: cards.length };
+          report.pass = semantics && hiddenExcluded && currentToggle && sideActivate;
+          console.warn('SELFTEST focuscarousel: ' + JSON.stringify(report));
+        }
+      } finally { restore(); }
+      return window.zvuk.screenshotReady(300);
+    }
+    if (extra === 'vizscaling') {
+      await silentPlay(0);
+      navigate('visualizer');
+      await wait(500);
+      $('#vizStage .vz-gear').click();
+      await wait(350);
+      const report = { visualizer: [], equalizer: [] };
+      const rect = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, visible: r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > .01 };
+      };
+      const outside = (r) => Boolean(r?.visible && (r.left < -2 || r.right > innerWidth + 2 || r.top < -2 || r.bottom > innerHeight + 2));
+      const cases = [[1400, 900, .8], [1400, 900, 1], [1400, 900, 1.25], [980, 640, 1], [980, 640, 1.25], [800, 700, 1.25], [600, 760, 1.25]];
+      for (const [width, height, scale] of cases) {
+        await window.zvuk.debug.resize(width, height);
+        Custom.set({ scale }, false);
+        await wait(450);
+        const panel = $('#vizStage .vz-controls');
+        const r = rect(panel);
+        const host = rect($('#vizStage'));
+        const outsideHost = r.left < host.left - 2 || r.right > host.right + 2 || r.top < host.top - 2 || r.bottom > host.bottom + 2;
+        const entry = {
+          requested: [width, height, scale], actual: [innerWidth, innerHeight], panel: r, host,
+          outside: outside(r), outsideHost, horizontalOverflow: panel.scrollWidth > panel.clientWidth + 1,
+          focusInside: panel.contains(document.activeElement),
+          sceneWideEnough: innerWidth > 720 || host.width >= innerWidth - 52,
+        };
+        entry.pass = !entry.outside && !entry.outsideHost && !entry.horizontalOverflow && entry.focusInside && entry.sceneWideEnough;
+        report.visualizer.push(entry);
+      }
+      $('#vizStage [data-vk="style"][data-vv="particles"]').click();
+      await wait(150);
+      const styleChanged = App.settings.viz.style === 'particles';
+      $('#vizStage [data-vclose]').click();
+      NP.lyricsOn = false;
+      NP.vizOn = false;
+      openNowPlaying();
+      $('#npEqBtn').focus();
+      NP.toggleEq();
+      await wait(300);
+      for (const [width, height, scale] of cases) {
+        await window.zvuk.debug.resize(width, height);
+        Custom.set({ scale }, false);
+        await wait(450);
+        const panel = $('#npEq');
+        const r = rect(panel);
+        const sections = $$('.ne-head, .ne-bands, .ne-presets, .ne-foot', panel).map(rect).filter((item) => item?.visible);
+        let overlaps = 0;
+        const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+        for (let i = 0; i < sections.length; i++) for (let j = i + 1; j < sections.length; j++) if (overlap(sections[i], sections[j])) overlaps++;
+        const labels = $$('.ne-presets .chip, .ne-foot .chip, .ne-head, .ne-opt, .vs .lbl', panel);
+        const entry = {
+          requested: [width, height, scale], actual: [innerWidth, innerHeight], panel: r,
+          outside: outside(r), horizontalOverflow: panel.scrollWidth > panel.clientWidth + 1, overlaps,
+          labelsOutside: labels.filter((el) => outside(rect(el))).length,
+          clippedLabels: labels.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent.trim()),
+          bands: panel.querySelectorAll('.vs').length,
+          focusInside: panel.contains(document.activeElement),
+        };
+        entry.pass = !entry.outside && !entry.horizontalOverflow && !entry.overlaps && !entry.labelsOutside && !entry.clippedLabels.length && entry.bands === 10 && entry.focusInside;
+        report.equalizer.push(entry);
+      }
+      $('#npEq [data-eqp="rock"]').click();
+      const presetWorks = AudioFX.eq.preset === 'rock' && AudioFX.eq.enabled;
+      const enabled = AudioFX.eq.enabled;
+      $('#npEq [data-ne="on"]').click();
+      const switchWorks = AudioFX.eq.enabled === !enabled;
+      NP.closeEq();
+      const focusReturned = document.activeElement === $('#npEqBtn');
+      report.actions = { styleChanged, presetWorks, switchWorks, focusReturned };
+      report.actions.pass = Object.values(report.actions).every(Boolean);
+      report.pass = report.visualizer.every((entry) => entry.pass) && report.equalizer.every((entry) => entry.pass) && report.actions.pass;
+      console.warn(`SELFTEST vizscaling: ${JSON.stringify(report)}`);
+      Custom.set({ scale: 1.25 }, false);
+      await window.zvuk.debug.resize(600, 760);
+      NP.toggleEq();
+      await wait(450);
+      return window.zvuk.screenshotReady(350);
+    }
+    if (extra === 'viznarrow' || extra === 'viznarrowplayer') {
+      await silentPlay(0);
+      if (extra === 'viznarrowplayer') {
+        NP.vizOn = true;
+        openNowPlaying();
+        await wait(900);
+      } else navigate('visualizer');
+      await window.zvuk.debug.resize(980, 640);
+      await wait(650);
+      const scope = extra === 'viznarrowplayer' ? '#nowPlaying' : '#vizStage';
+      const host = $(scope);
+      const gear = $(`${scope} .vz-gear`);
+      const panel = $(`${scope} .vz-controls`);
+      gear.click();
+      await wait(400);
+      const rect = panel.getBoundingClientRect();
+      const bounds = host.getBoundingClientRect();
+      const bottomSheet = rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom && Math.abs(rect.bottom - bounds.bottom + 10) <= 2 && rect.width > bounds.width * 0.8;
+      const initialFocus = document.activeElement === panel.querySelector('[data-vclose]');
+      const style = panel.querySelector('[data-vk="style"][data-vv="bars"]');
+      style.focus();
+      style.click();
+      await wait(100);
+      const focusPreserved = document.activeElement === panel.querySelector('[data-vk="style"][data-vv="bars"]');
+      const focusable = [...panel.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length);
+      const last = focusable[focusable.length - 1];
+      last.focus();
+      last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));
+      const tabCycle = document.activeElement === focusable[0];
+      focusable[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      const shiftTabCycle = document.activeElement === last;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      await wait(100);
+      const escape = panel.classList.contains('hidden') && document.activeElement === gear && !host.classList.contains('vz-panel-open');
+      const playerStayed = extra !== 'viznarrowplayer' || NP.isOpen;
+      gear.click();
+      await wait(800);
+      const selectors = extra === 'viznarrowplayer' ? ['.cf-item.cur', '#npTitle', '.np-controls'] : ['#vizCoverWrap', '#vizTitle', '.vz-ctrl'];
+      const overlaps = selectors.map((selector) => {
+        const element = $(`${scope} ${selector}`);
+        const content = element?.getBoundingClientRect();
+        const visible = Boolean(element && content?.width && content?.height && getComputedStyle(element).visibility !== 'hidden' && Number(getComputedStyle(element).opacity) > 0.05);
+        if (!visible) return { selector, visible: false, clear: false };
+        const x = Math.max(0, Math.min(content.right, rect.right) - Math.max(content.left, rect.left));
+        const y = Math.max(0, Math.min(content.bottom, rect.bottom) - Math.max(content.top, rect.top));
+        return { selector, visible: true, clear: x * y < Math.min(content.width * content.height * 0.08, 500) };
+      });
+      const contentClear = overlaps.every((item) => item.visible && item.clear);
+      const withinViewport = rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+      const report = { bottomSheet, initialFocus, focusPreserved, tabCycle, shiftTabCycle, escape, playerStayed, contentClear, withinViewport, overlaps };
+      report.pass = Object.entries(report).filter(([key]) => key !== 'overlaps').every(([, value]) => value === true);
+      console.warn('SELFTEST ' + extra + ': ' + JSON.stringify(report));
+      return window.zvuk.screenshotReady(350);
+    }
     if (extra === 'uiactions') {
       await silentPlay(0);
       const result = { playIcon: false, presetWheel: false, volumeCancel: false, details: null };
@@ -2270,7 +3535,7 @@
           title: false, sfxDefault: false, prepare: false, countdown: false, play: false, chart: false,
           keys: true, exact: false, early: false, late: false, expanded: false, miss: false, hold: false, earlyRelease: false,
           pause: false, resumeHold: false, regrab: false, sfx: false, calibration: false, seek: false, track: false,
-          victory: false, unlock: false, stylePersistence: false, restart: false, trackDuringAnalysis: false,
+          victory: false, overdrive: false, overdriveMultiplier: false, restart: false, trackDuringAnalysis: false,
           gameOver: false, titleReturn: false,
         };
         game.setDifficulty('normal');
@@ -2352,13 +3617,15 @@
         const oldTrack = String(Player.current?.id);
         Player.next(); await wait(1400);
         result.track = String(Player.current?.id) !== oldTrack && game.state === 'title' && game.metrics().chartNotes === 0;
+        await game.start();
+        await untilPlay();
+        game.chargeOverdrive(100);
+        result.overdrive = game.activateOverdrive() && game.metrics().overdriveActivations === 1;
+        result.overdriveMultiplier = game.metrics().multiplier === 2 && game.metrics().baseMultiplier === 1;
         const progressBefore = game.progress();
         const completedTrack = String(Player.current?.id);
         game.finish(true);
         result.victory = game.state === 'result' && game.metrics().result === 'complete';
-        result.unlock = game.progress().clears.includes(completedTrack) && game.metrics().unlocked.includes('signal') && (progressBefore.clears.includes(completedTrack) || $('.sync-unlocks')?.textContent.includes('Сигнал'));
-        $('[data-style="signal"]')?.click();
-        result.stylePersistence = game.metrics().activeStyle === 'signal' && localStorage.getItem('zg.nova.style') === 'signal' && document.body.dataset.novaStyle === 'signal';
         const restarting = game.restart();
         result.restart = ['prepare', 'countdown'].includes(game.state);
         const interruptedTrack = String(Player.current?.id);
@@ -2376,12 +3643,24 @@
         console.warn('SELFTEST pulse: ' + JSON.stringify(result));
         return window.zvuk.screenshotReady(300);
       }
+      if (extra === 'pulsehard') {
+        game.setDifficulty('hard');
+        await game.start();
+        const m = game.metrics();
+        const report = { difficulty: m.difficulty, laneCount: m.laneCount, notes: m.chartNotes, onsets: m.onsets, bpm: m.bpm, method: m.method, buttons: document.querySelectorAll('[data-lane]').length };
+        report.pass = m.difficulty === 'hard' && m.laneCount === 4 && report.buttons === 4 && report.notes > 0 && report.onsets > 0;
+        console.warn('SELFTEST pulsehard: ' + JSON.stringify(report));
+        return window.zvuk.screenshotReady(300);
+      }
       if (extra === 'pulseexpert') {
         game.setDifficulty('expert');
         await game.start();
         const m = game.metrics();
-        const report = { difficulty: m.difficulty, laneCount: m.laneCount, notes: m.chartNotes, onsets: m.onsets, bpm: m.bpm, method: m.method, buttons: document.querySelectorAll('[data-lane]').length };
-        report.pass = m.difficulty === 'expert' && m.laneCount === 5 && report.buttons === 5 && report.notes > 0 && report.onsets > 0;
+        const report = { difficulty: m.difficulty, laneCount: m.laneCount, notes: m.chartNotes, onsets: m.onsets, bpm: m.bpm, method: m.method, buttons: document.querySelectorAll('[data-lane]').length, hitWindows: m.hitWindows };
+        await untilPlay();
+        await game.perfectNext();
+        report.playing = game.state === 'play';
+        report.pass = m.difficulty === 'expert' && m.laneCount === 5 && report.buttons === 5 && report.notes > 0 && report.onsets > 0 && report.playing;
         console.warn('SELFTEST pulseexpert: ' + JSON.stringify(report));
         return window.zvuk.screenshotReady(300);
       }
@@ -2424,6 +3703,14 @@
         report.pass = report.frames > 30 && report.notes > 0;
         console.warn('SELFTEST pulseperf: ' + JSON.stringify(report));
         return window.zvuk.screenshotReady(300);
+      }
+      if (extra === 'pulseoverdrive') {
+        game.chargeOverdrive(100);
+        game.activateOverdrive();
+        await game.perfectNext();
+        const m = game.metrics();
+        console.warn('SELFTEST pulseoverdrive: ' + JSON.stringify({ active: m.overdriveUntil > m.trackTime, activations: m.overdriveActivations, multiplier: m.multiplier, pass: m.overdriveUntil > m.trackTime && m.overdriveActivations === 1 && m.multiplier >= 2 }));
+        return window.zvuk.screenshotReady(350);
       }
       if (extra === 'pulseplay' || extra === 'pulsepause') {
         await game.perfectNext();
@@ -2882,8 +4169,10 @@
         if (l) Player.cue(l.tracks, Math.min(2, l.tracks.length - 1), 0, l.source);
         await wait(1500);
       }
-      NP.lyricsOn = extra.includes('lyrics') || extra === 'nplayout';
+      NP.lyricsOn = extra.includes('lyrics') || extra === 'nplayout' || extra === 'npscaling';
       NP.vizOn = extra.includes('viz');
+      // Фикстура npscaling не должна конкурировать с реальным ответом lyrics API.
+      if (extra === 'npscaling') App.lyrics = { trackId: Player.current?.id, data: 'none', loading: false, source: 'lrclib', offset: 0 };
       openNowPlaying();
       await wait(2200);
       if (extra === 'nporbitring' || extra === 'nporbitringwide') {
@@ -2928,13 +4217,40 @@
           });
           report.sizes.push({ requested: [width, height], actual: [innerWidth, innerHeight], contained });
         }
+        const rapid = { steps: 28, mode: false, noTransitions: false, maxFrameGap: 0 };
+        let sampling = true;
+        let previousFrame = performance.now();
+        const rapidStarted = previousFrame;
+        const sampleFrame = (now) => {
+          if (!sampling) return;
+          rapid.maxFrameGap = Math.max(rapid.maxFrameGap, Math.round(now - previousFrame));
+          previousFrame = now;
+          requestAnimationFrame(sampleFrame);
+        };
+        requestAnimationFrame(sampleFrame);
+        for (let i = 0; i < rapid.steps; i++) {
+          await window.__TAURI__.core.invoke('debug_resize', { width: 1120 + (i % 7) * 55, height: 700 + (i % 5) * 38 });
+          rapid.mode ||= Boolean(window.ZgResize?.active);
+          const current = $('.cf-item.cur');
+          if (window.ZgResize?.active && current && parseFloat(getComputedStyle(current).transitionDuration) === 0) rapid.noTransitions = true;
+        }
+        await wait(320);
+        sampling = false;
+        rapid.ms = Math.round(performance.now() - rapidStarted - 320);
+        rapid.settled = !window.ZgResize?.active;
+        rapid.contained = visible().every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left >= -2 && r.right <= innerWidth + 2 && r.top >= -2 && r.bottom <= innerHeight + 2;
+        });
+        rapid.pass = rapid.mode && rapid.noTransitions && rapid.settled && rapid.contained;
+        report.rapid = rapid;
         const renderStarted = performance.now();
         for (let i = 0; i < 120; i++) NP.render();
         report.renderMs = Math.round((performance.now() - renderStarted) / 120 * 1000) / 1000;
         report.pass = initial.count === 13 && initial.unique === 13 && initial.current &&
           stepped.count === 13 && stepped.current && stepped.removed && stepped.added &&
           finite.count === 7 && finite.current && !finite.wrapped &&
-          looped.count === 13 && looped.current && looped.wrapped && report.sizes.every((s) => s.contained);
+          looped.count === 13 && looped.current && looped.wrapped && report.sizes.every((s) => s.contained) && rapid.pass;
         console.warn('SELFTEST nporbitring: ' + JSON.stringify(report));
         await window.__TAURI__.core.invoke('debug_resize', { width: extra.endsWith('wide') ? 1920 : 1400, height: extra.endsWith('wide') ? 1000 : 900 });
         Player.index = 120;
@@ -2967,8 +4283,140 @@
         await wait(350);
         return window.zvuk.screenshotReady(350);
       }
+      if (extra === 'npscaling') {
+        AudioFX.setVolume(0);
+        const track = Player.current;
+        const sourceLines = ['I need to look over my shoulder', 'All these thoughts are useless', 'Please keep your eyes on me', 'I need to look over my shoulder', 'All these thoughts are useless', 'Please keep your eyes on me', 'I need to look over my shoulder', 'All these thoughts are useless', 'Please keep your eyes on me', 'I need to look over my shoulder', 'All these thoughts are useless', 'Please keep your eyes on me'];
+        const translatedLines = ['Мне нужно смотреть через плечо', 'Все эти мысли бесполезны', 'Пожалуйста, не отводи от меня взгляд', 'Мне нужно смотреть через плечо', 'Все эти мысли бесполезны', 'Пожалуйста, не отводи от меня взгляд', 'Мне нужно смотреть через плечо', 'Все эти мысли бесполезны', 'Пожалуйста, не отводи от меня взгляд', 'Мне нужно смотреть через плечо', 'Все эти мысли бесполезны', 'Пожалуйста, не отводи от меня взгляд'];
+        App.lyrics = { trackId: track.id, data: { synced: true, lines: sourceLines.map((text, i) => ({ t: i * 8, text })) }, loading: false, source: 'lrclib', offset: 0 };
+        App.translation = { on: true, trackId: track.id, sourceKey: `${track.id}:lrclib:synced:${sourceLines.join('\n')}`, data: { synced: true, lines: translatedLines.map((text, i) => ({ t: i * 8, text })) }, loading: false, target: 'ru', error: null };
+        let translationRequests = 0;
+        const translateFn = window.zvuk.lyrics.translate;
+        window.zvuk.lyrics.translate = (...args) => { translationRequests++; return translateFn(...args); };
+        renderLyricsAll();
+        for (let i = 0; i < 50 && !Number.isFinite(Player.audio.duration); i++) await wait(100);
+        Player.seek(24);
+        await wait(700);
+        const report = { sizes: [] };
+        const rect = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, visible: r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > .01 };
+        };
+        const overlap = (a, b) => Boolean(a?.visible && b?.visible && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2);
+        const outside = (r) => Boolean(r?.visible && (r.left < -2 || r.right > innerWidth + 2 || r.top < -2 || r.bottom > innerHeight + 2));
+        for (const [width, height, scale] of [[1400, 900, .8], [1400, 900, 1], [1400, 900, 1.25], [1000, 740, 1], [1000, 740, 1.25], [980, 640, 1], [980, 640, 1.25], [800, 700, 1], [800, 700, 1.25], [600, 760, 1], [600, 760, 1.25]]) {
+          await window.zvuk.debug.resize(width, height);
+          Custom.set({ scale }, false);
+          await wait(500);
+          const panel = rect($('#npLyrics'));
+          const source = rect($('#npLyrSrc .lyr-src'));
+          const parts = [$('.cf-item.cur'), $('.np-meta'), $('.np-seek'), $('.np-controls'), $('.np-actions')].map(rect).filter((r) => r?.visible);
+          const actions = $$('.np-actions > button, .np-actions > .np-eq-wrap, .np-actions > .np-vol').map(rect).filter((r) => r?.visible);
+          let actionOverlaps = 0;
+          for (let i = 0; i < actions.length; i++) for (let j = i + 1; j < actions.length; j++) if (overlap(actions[i], actions[j])) actionOverlaps++;
+          const linesOutside = $$('#npLyrics .ln').filter((line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const r = range.getBoundingClientRect();
+          return r.left < panel.left - 1 || r.right > panel.right + 1 || r.right > innerWidth + 1;
+          }).length;
+          const split = innerWidth > 720;
+          const layoutValid = split
+            ? parts.every((part) => panel.left >= part.right - 1)
+            : parts.every((part) => panel.top >= part.bottom - 1);
+          const headerOverlap = overlap(source, rect($('#npSource'))) || overlap(source, rect($('.np-close'))) || overlap(source, rect($('.win-ctrls'))) || overlap(source, rect($('#npQueueCount')));
+          const coverHeaderOverlap = overlap(rect($('.cf-item.cur')), rect($('#npSource')));
+          const titleVisible = Boolean(rect($('.np-meta'))?.visible);
+          const activeLine = rect($('#npLyrics .ln.cur'));
+          const activeLineVisible = Boolean(activeLine?.visible && activeLine.top >= panel.top - 2 && activeLine.bottom <= panel.bottom + 2);
+          const entry = {
+            requested: [width, height, scale], actual: [innerWidth, innerHeight], layout: split ? 'split' : 'stacked',
+            outside: parts.some(outside) || outside(panel) || outside(source) || actions.some(outside),
+            actionOverlaps, linesOutside, headerOverlap, coverHeaderOverlap, titleVisible, activeLineVisible,
+            panelOverlap: parts.some((part) => overlap(panel, part)),
+            clippedLabels: $$('.np-actions .chip').some((el) => el.scrollWidth > el.clientWidth + 1),
+            documentOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+            layoutValid, panelHeight: Math.round(panel.height), coverSize: Math.round(rect($('.cf-item.cur'))?.width || 0),
+          };
+          entry.pass = !entry.outside && !entry.actionOverlaps && !entry.linesOutside && !entry.headerOverlap && !entry.coverHeaderOverlap && entry.titleVisible && entry.activeLineVisible && !entry.panelOverlap && !entry.clippedLabels && !entry.documentOverflow && entry.layoutValid && entry.panelHeight >= 120 && entry.coverSize >= 60;
+          report.sizes.push(entry);
+        }
+        const renderStarted = performance.now();
+        for (let i = 0; i < 120; i++) NP.render();
+        const renderMs = (performance.now() - renderStarted) / 120;
+        const frames = [];
+        let previous = performance.now();
+        let sampling = true;
+        const sample = (now) => {
+          if (!sampling) return;
+          frames.push(now - previous);
+          previous = now;
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        const rapidStarted = performance.now();
+        for (let i = 0; i < 20; i++) {
+          Custom.set({ scale: i % 2 ? 1 : 1.25 }, false);
+          await window.zvuk.debug.resize(1000 + (i % 4) * 80, 680 + (i % 3) * 50);
+          await wait(60);
+        }
+        await wait(400);
+        sampling = false;
+        const sorted = frames.slice(1).sort((a, b) => a - b);
+        report.rapid = {
+          renderMs, durationMs: performance.now() - rapidStarted - 400, frames: sorted.length,
+          p95FrameMs: sorted[Math.floor(sorted.length * .95)], maxFrameMs: Math.max(...sorted), settled: !window.ZgResize.active,
+        };
+        report.rapid.pass = report.rapid.settled && report.rapid.frames > 10 && renderMs < 5;
+        Custom.set({ scale: 1.25 }, false);
+        await window.zvuk.debug.resize(600, 760);
+        await wait(550);
+        $('#npTranslateBtn').click();
+        await wait(150);
+        const translationOff = !App.translation.on && $('#npLyrics .ln')?.textContent.includes('I need');
+        $('#npTranslateBtn').click();
+        await wait(200);
+        const translationOn = App.translation.on && $('#npLyrics .ln')?.textContent.includes('Мне');
+        const offsetBefore = App.lyrics.offset || 0;
+        $('#npLyrSrc [data-act="lyr-off"][data-d="0.25"]').click();
+        await wait(120);
+        const offsetChanged = Math.abs((App.lyrics.offset || 0) - (offsetBefore + .25)) < .001;
+        $('#npLyrics .ln[data-li="2"]').click();
+        await wait(180);
+        const lyricSeek = Math.abs(Player.audio.currentTime - (16 + (App.lyrics.offset || 0))) < .2;
+        $('#npEqBtn').click();
+        await wait(180);
+        const eqRect = $('#npEq').getBoundingClientRect();
+        const equalizer = NP.eqOpen && eqRect.left >= 0 && eqRect.right <= innerWidth && eqRect.top >= 0 && eqRect.bottom <= innerHeight;
+        NP.closeEq();
+        $('#npVizBtn').click();
+        await wait(250);
+        const visualizer = NP.vizOn && !NP.lyricsOn;
+        $('#npLyricsBtn').click();
+        await wait(250);
+        const lyricsRestored = NP.lyricsOn && !NP.vizOn && $$('#npLyrics .ln').length > 0;
+        $('.np-close').click();
+        await wait(450);
+        const closed = !NP.isOpen;
+        App.openNowPlaying();
+        await wait(250);
+        const reopened = NP.isOpen && NP.lyricsOn && $$('#npLyrics .ln').length > 0;
+        const translationCached = translationRequests === 0;
+        window.zvuk.lyrics.translate = translateFn;
+        report.actions = { translationOff, translationOn, translationCached, offsetChanged, lyricSeek, equalizer, visualizer, lyricsRestored, closed, reopened };
+        report.actions.pass = Object.values(report.actions).every(Boolean);
+        report.pass = report.sizes.every((entry) => entry.pass) && report.rapid.pass && report.actions.pass;
+        console.warn(`SELFTEST npscaling: ${JSON.stringify(report)}`);
+        Custom.set({ scale: 1.25 }, false);
+        await window.zvuk.debug.resize(980, 640);
+        await wait(600);
+        return window.zvuk.screenshotReady(350);
+      }
       const npStageStyle = getComputedStyle($('.np-stage'));
-      const npCenter = window.innerWidth / 2 - (NP.lyricsOn ? window.innerWidth * (window.innerWidth <= 640 ? 0.22 : 0.13) : 0);
+      const npStageRect = $('.np-stage').getBoundingClientRect();
+      const npCenter = NP.lyricsOn ? npStageRect.left + npStageRect.width / 2 : window.innerWidth / 2;
       const npParts = ['#npTitle', '.np-seek', '.np-controls'].map((selector) => {
         const r = $(selector).getBoundingClientRect();
         return Math.abs(r.left + r.width / 2 - npCenter) <= 2;
@@ -3106,7 +4554,7 @@
         b.click();
         await wait(100);
         const saved = await window.zvuk.settings.get();
-        settingsStates[key] = Clip.pref(key) !== before && b.getAttribute('aria-pressed') === String(Clip.pref(key)) && saved.viz?.[key] === Clip.pref(key);
+        settingsStates[key] = Clip.pref(key) !== before && b.getAttribute('aria-checked') === String(Clip.pref(key)) && saved.viz?.[key] === Clip.pref(key);
       }
       const prefsOk = Object.values(settingsStates).every(Boolean);
       console.warn(`SELFTEST clipprefs settings: ${JSON.stringify(settingsStates)} pass=${prefsOk}`);
@@ -3148,7 +4596,7 @@
         await wait(100);
         const current = $(`#nowPlaying .vz-panel [data-vpref="${key}"]`);
         const saved = await window.zvuk.settings.get();
-        panelStates[key] = Clip.pref(key) !== before && current?.getAttribute('aria-pressed') === String(Clip.pref(key)) && saved.viz?.[key] === Clip.pref(key);
+        panelStates[key] = Clip.pref(key) !== before && current?.getAttribute('aria-checked') === String(Clip.pref(key)) && saved.viz?.[key] === Clip.pref(key);
       }
       const panelOk = Object.values(panelStates).every(Boolean);
       console.warn(`SELFTEST clipprefs visualizer: ${JSON.stringify(panelStates)} pass=${panelOk}`);
@@ -3804,6 +5252,153 @@
       }
       result.pass = Object.entries(result).filter(([key]) => key !== 'pass').every(([, value]) => value === true);
       console.warn(`SELFTEST virtuallists: ${JSON.stringify(result)} domRows=${root?.querySelectorAll('.tr').length || 0} total=${list?.tracks.length || 0}`);
+    } else if (['listvirtual', 'listkeyboard', 'queuebig', 'listnarrow'].includes(extra)) {
+      let template = firstList()?.tracks?.[0];
+      if (!template) {
+        const release = await api('getRelease', '6233892');
+        template = release.tracks[0];
+      }
+      const tracks = Array.from({ length: 1000 }, (_, i) => ({
+        ...template,
+        id: `large-list-${i}`,
+        title: `Нагрузочный трек ${String(i + 1).padStart(4, '0')}`,
+        artists: (template.artists || []).map((a) => ({ ...a })),
+        release: template.release ? { ...template.release } : null,
+      }));
+      const savedLoad = Player._load;
+      Player._load = function (i) { this.index = i; this.emit('track', this.current); return Promise.resolve(); };
+      const mountList = () => {
+        const sc = $('#scroller');
+        sc.scrollTop = 0;
+        const started = performance.now();
+        const tl = UI.trackList(tracks, { kind: 'list', title: 'Синтетический стресс-тест' });
+        const view = $('#view');
+        view.innerHTML = `<h1 class="page-title">Большой список · 1000</h1><div class="actions"><button class="btn primary" data-act="play-list-all" data-list="${tl.listId}">${icon('play')}Слушать</button></div>${tl.html}`;
+        const root = view.querySelector('[data-list-root]');
+        const initialRows = root.querySelectorAll('.tr').length;
+        const initialDocumentNodes = document.querySelectorAll('*').length;
+        UI.virtualize(view);
+        root.querySelector('.tr')?.getBoundingClientRect();
+        return { root, initialRows, initialDocumentNodes, buildMs: performance.now() - started };
+      };
+      try {
+        if (extra === 'queuebig') {
+          Player.cue(tracks, 450, 0, { kind: 'list', title: 'Большая очередь' });
+          if (App.panel !== 'queue') openPanel('queue');
+          else renderQueue();
+          await wait(200);
+          const body = $('#spBody');
+          const root = body.querySelector('.q-next-list.virtualized');
+          const initialRows = body.querySelectorAll('.qi').length;
+          body.scrollTop = body.scrollHeight;
+          await wait(250);
+          const last = body.querySelector('.qi[data-qi="999"]');
+          const finalReachable = Boolean(last && last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1);
+          const removeButton = last?.querySelector('[data-act="queue-remove"]');
+          removeButton?.focus({ preventScroll: true });
+          removeButton?.click();
+          await wait(200);
+          const removed = Player.queue.length === 999 && !Player.queue.some((t) => t.id === 'large-list-999') && Boolean(body.querySelector('.qi[data-qi="998"]'));
+          const activeAfterRemove = document.activeElement;
+          const removeFocus = activeAfterRemove?.matches('[data-act="queue-remove"]') && activeAfterRemove.closest('.qi')?.dataset.qi === '998' && getComputedStyle(activeAfterRemove).opacity === '1';
+          body.querySelector('.qi[data-qi="998"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+          await wait(200);
+          const deepPlay = Player.index === 998 && Player.current?.id === 'large-list-998' && !body.querySelector('.qi.cur [data-act="queue-remove"]');
+          Player.cue(tracks, 450, 0, { kind: 'list', title: 'Большая очередь' });
+          await wait(150);
+          const clearButton = body.querySelector('[data-act="queue-clear"]');
+          clearButton?.focus({ preventScroll: true });
+          clearButton?.click();
+          await wait(200);
+          const cleared = Player.queue.length === 451 && Player.index === 450 && !body.querySelector('.q-next-list');
+          const clearFocus = document.activeElement?.classList.contains('qi') && document.activeElement.classList.contains('cur') && document.activeElement.dataset.qi === '450';
+          Player.cue(tracks, 450, 0, { kind: 'list', title: 'Большая очередь' });
+          await wait(150);
+          body.scrollTop = body.scrollHeight;
+          await wait(250);
+          const checks = { virtualized: Boolean(body.querySelector('.q-next-list.virtualized')), initialBounded: initialRows < 60, finalReachable, removed, removeFocus, deepPlay, cleared, clearFocus };
+          const report = { ...checks, initialRows, finalRows: body.querySelectorAll('.qi').length, queueLength: Player.queue.length, lastVisible: Boolean(body.querySelector('.qi[data-qi="999"]')) };
+          report.pass = Object.values(checks).every(Boolean) && report.lastVisible;
+          console.warn(`SELFTEST queuebig: ${JSON.stringify(report)}`);
+        } else {
+          const mounted = mountList();
+          const root = mounted.root;
+          const sc = $('#scroller');
+          const rowH = root.querySelector('.tr').getBoundingClientRect().height;
+          const gap = parseFloat(getComputedStyle(root).rowGap) || 0;
+          const step = rowH + gap;
+          if (extra === 'listnarrow') {
+            Player.cue(tracks, 450, 0, { kind: 'list', title: 'Большая очередь' });
+            if (App.panel !== 'queue') openPanel('queue');
+            await window.zvuk.debug.resize(980, 640);
+            await wait(500);
+          }
+          const targetIndex = extra === 'listnarrow' ? 220 : 480;
+          const rootTop = root.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+          sc.scrollTop = rootTop + targetIndex * step;
+          await wait(250);
+          if (extra === 'listkeyboard') {
+            sc.scrollTop = rootTop;
+            await wait(150);
+            const first = root.querySelector('.tr[data-idx="0"] .n');
+            first.focus({ preventScroll: true });
+            first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+            await wait(100);
+            const enter = Player.current?.id === 'large-list-0' && Player.queue.length === 1000;
+            const deep = root.querySelector('.tr[data-idx="12"] .n');
+            deep.focus({ preventScroll: true });
+            sc.scrollTop = rootTop + 800 * step;
+            await wait(200);
+            const active = document.activeElement;
+            const focusedRow = active?.closest('.tr');
+            const focusPreserved = Boolean(focusedRow && root.contains(active) && active.classList.contains('n') && Number(focusedRow.dataset.idx) >= 790);
+            active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+            await wait(100);
+            const reactivated = focusedRow && Player.current?.id === tracks[Number(focusedRow.dataset.idx)]?.id;
+            const checks = { enter, focusPreserved, reactivated: Boolean(reactivated), initialBounded: mounted.initialRows <= 32 };
+            const report = { ...checks, focusedIndex: Number(focusedRow?.dataset.idx), activeTag: active?.tagName, initialRows: mounted.initialRows };
+            report.pass = Object.values(checks).every(Boolean);
+            console.warn(`SELFTEST listkeyboard: ${JSON.stringify(report)}`);
+          } else if (extra === 'listnarrow') {
+            const row = root.querySelector(`.tr[data-idx="${targetIndex}"]`) || root.querySelector('.tr');
+            const title = row?.querySelector('.tt')?.getBoundingClientRect();
+            const menu = row?.querySelector('[data-act="track-menu"]');
+            const checks = {
+              narrow: innerWidth === 980 && $('#view').clientWidth <= 600,
+              titleVisible: Boolean(title && title.width >= 70 && row.querySelector('.tn')?.getBoundingClientRect().width > 30),
+              menuVisible: Boolean(menu && getComputedStyle(menu).opacity === '1' && menu.getBoundingClientRect().width >= 32),
+              noOverflow: document.documentElement.scrollWidth <= innerWidth + 1 && sc.scrollWidth <= sc.clientWidth + 1,
+              virtualized: root.querySelectorAll('.tr').length < 50,
+            };
+            const report = { ...checks, viewWidth: $('#view').clientWidth, titleWidth: title?.width, rows: root.querySelectorAll('.tr').length };
+            report.pass = Object.values(checks).every(Boolean);
+            console.warn(`SELFTEST listnarrow: ${JSON.stringify(report)}`);
+          } else {
+            const rows = [...root.querySelectorAll('.tr')];
+            const visible = rows.filter((row) => { const r = row.getBoundingClientRect(); const s = sc.getBoundingClientRect(); return r.bottom > s.top && r.top < s.bottom; });
+            const target = root.querySelector('.tr[data-idx="480"]');
+            target?.querySelector('[data-act="track-menu"]')?.click();
+            await wait(100);
+            const menu = Boolean($('.ctx') && $('.ctx').textContent.includes('Нагрузочный трек 0481'));
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+            const checks = {
+              initialBounded: mounted.initialRows <= 32,
+              virtualized: root.dataset.virtualized === 'true' && rows.length < 50,
+              deepRows: Boolean(target) && Number(rows.at(-1)?.dataset.idx) > 480,
+              noBlank: visible.length > 0,
+              positions: rows.every((row) => Math.abs(parseFloat(row.style.top) - Number(row.dataset.idx) * step) < 1),
+              aria: rows.every((row) => row.getAttribute('aria-setsize') === '1000' && Number(row.getAttribute('aria-posinset')) === Number(row.dataset.idx) + 1),
+              menu,
+            };
+            const report = { ...checks, buildMs: mounted.buildMs, initialRows: mounted.initialRows, initialDocumentNodes: mounted.initialDocumentNodes, domRows: rows.length, rowH, gap };
+            report.pass = Object.values(checks).every(Boolean);
+            console.warn(`SELFTEST listvirtual: ${JSON.stringify(report)}`);
+          }
+        }
+      } finally {
+        Player._load = savedLoad;
+      }
+      return window.zvuk.screenshotReady(350);
     } else if (extra === 'quality') {
       App.setPerformanceMode(App.settings.performanceMode || 'auto');
       const initial = App.settings.performanceMode;
@@ -4422,6 +6017,10 @@
       const orbit = hero?._orbit3d;
       const result = { ready, playing, asset: hero?.dataset.orbitAsset || 'none' };
       if (orbit) {
+        const heroRect = hero.getBoundingClientRect();
+        result.cssImmersion = !document.fullscreenElement && hero.parentElement === document.body && getComputedStyle(hero).position === 'fixed';
+        result.viewportCover = Math.abs(heroRect.left) < 2 && Math.abs(heroRect.top) < 2 && Math.abs(heroRect.width - innerWidth) < 2 && Math.abs(heroRect.height - innerHeight) < 2;
+        result.viewport = { rect: [heroRect.left, heroRect.top, heroRect.width, heroRect.height].map(Math.round), inner: [innerWidth, innerHeight], cssHeight: getComputedStyle(hero).height, bodyHeight: document.body.getBoundingClientRect().height };
         const canvas = $('.wv-3d-canvas');
         const mouse = (x, y, kind) => window.zvuk.debug.mouse(x, y, kind);
         const distance = (a) => Math.hypot(...a);
@@ -4532,6 +6131,33 @@
         result.pixels = perfEnd.pixels;
         result.scissor = perfEnd.scissor;
         result.shader = $('.wv-hero').dataset.shader || 'pbr';
+        // Ресайз за угол доступен в оконном режиме; сцену при этом не покидаем.
+        await window.zvuk.setFullscreen(false);
+        await wait(300);
+        const rapid = { steps: 18, light: false, lowDpr: false, maxFrameGap: 0 };
+        let sampling = true;
+        let previousFrame = performance.now();
+        const sampleFrame = (now) => {
+          if (!sampling) return;
+          rapid.maxFrameGap = Math.max(rapid.maxFrameGap, Math.round(now - previousFrame));
+          previousFrame = now;
+          requestAnimationFrame(sampleFrame);
+        };
+        requestAnimationFrame(sampleFrame);
+        for (let i = 0; i < rapid.steps; i++) {
+          await window.__TAURI__.core.invoke('debug_resize', { width: 1180 + (i % 6) * 55, height: 720 + (i % 4) * 45 });
+          await wait(20);
+          const stats = orbit.getStats();
+          rapid.light ||= stats.quality === 'resize';
+          rapid.lowDpr ||= stats.pixelRatio <= .8;
+        }
+        await wait(340);
+        sampling = false;
+        rapid.restored = orbit.getStats().quality === 'full' && !window.ZgResize?.active;
+        rapid.pass = rapid.light && rapid.lowDpr && rapid.restored;
+        result.rapidResize = rapid;
+        await window.__TAURI__.core.invoke('debug_resize', { width: 1400, height: 900 });
+        await wait(380);
         orbit.setHidden(true);
         const hiddenFrames = orbit.getStats().frames;
         await wait(400);
@@ -4540,7 +6166,7 @@
         await wait(250);
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await wait(400);
-        result.normalRestored = !document.body.classList.contains('wave-focus') && !orbit.getStats().active && $('#waveOrb').parentElement.classList.contains('wv-portal') && $('#waveCosmos').dataset.scene !== 'orbit3d';
+        result.normalRestored = !document.body.classList.contains('wave-focus') && !orbit.getStats().active && ['lunar-terminal-play', 'wv-zero-play', 'wv-portal'].some((name) => $('#waveOrb').parentElement.classList.contains(name)) && $('#waveCosmos').dataset.scene !== 'orbit3d';
         navigate('home');
         await wait(650);
         result.navigationDispose = App.route.view === 'home' && orbit.getStats().destroyed && !orbit.getStats().active;
@@ -4775,12 +6401,71 @@
       const st = [...$$('.set-title')].find((x) => x.textContent.includes('Полоса времени'));
       if (st) st.scrollIntoView({ block: 'start' });
       await silentPlay(0);
+    } else if (['zerogravity', 'eclipse', 'eclipse-empty'].includes(extra)) {
+      const emptyState = extra === 'eclipse-empty';
+      AudioFX.setVolume(0);
+      Player._applyVolume = () => AudioFX.setVolume(0);
+      if (emptyState) {
+        Player.pause();
+        Player.source = { kind: 'list', title: 'Пауза' };
+        Views._waveNow();
+        await wait(250);
+      } else {
+        if (Player.source?.kind !== 'wave' || !Player.playing) $('#waveOrb').click();
+        for (let i = 0; i < 80 && (!Player.current || !isFinite(Player.audio.duration)); i++) await wait(100);
+      }
+      const hero = $('.wv-hero');
+      const art = hero.querySelector('.wv-zero-art');
+      const canvas = $('#waveCosmos');
+      const report = { scene: canvas.dataset.scene, asset: getComputedStyle(art).backgroundImage, sizes: [] };
+      const inspect = () => {
+        const hr = hero.getBoundingClientRect();
+        const shell = hero.querySelector('.wv-eclipse-card-shell');
+        const cardRect = shell.getBoundingClientRect();
+        const title = $('#wvNowSlot .nt');
+        const seek = $('#waveSeek');
+        const play = $('#waveOrb');
+        const coverImage = $('#wvNowSlot img') || $('#wvNowSlot .wv-empty-art');
+        const parts = [play, coverImage, title, seek].map((el) => el.getBoundingClientRect());
+        const contained = parts.every((r) => r.left >= hr.left - 2 && r.right <= hr.right + 2 && r.top >= hr.top - 2 && r.bottom <= hr.bottom + 2);
+        const leftTextHidden = ['.wv-kicker', '.wv-title', '.wv-sub'].every((selector) => getComputedStyle(hero.querySelector(selector)).display === 'none');
+        const cardLayout = leftTextHidden && cardRect.width >= 200 && coverImage.getBoundingClientRect().width >= 180 &&
+          seek.getBoundingClientRect().top >= title.getBoundingClientRect().bottom && play.getBoundingClientRect().top >= seek.getBoundingClientRect().bottom;
+        const emptyValid = !emptyState || (Boolean($('#wvNowSlot .wv-empty-art')) && getComputedStyle(seek).visibility === 'hidden' &&
+          Math.abs(play.getBoundingClientRect().width - coverImage.getBoundingClientRect().width) < 2);
+        return {
+          actual: [innerWidth, innerHeight], contained, cardLayout, emptyValid,
+          staticCanvas: !canvas._gravity && getComputedStyle(canvas).display === 'none',
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+          ...(contained ? {} : { outside: {
+            hero: [hr.left, hr.top, hr.right, hr.bottom].map(Math.round),
+            parts: parts.map((r, i) => ({ part: ['play', 'cover', 'title', 'seek'][i], rect: [r.left, r.top, r.right, r.bottom].map(Math.round) })),
+          } }),
+        };
+      };
+      for (const [width, height] of [[1920, 1000], [1400, 900], [1050, 740], [900, 700], [600, 760]]) {
+        await window.__TAURI__.core.invoke('debug_resize', { width, height });
+        await wait(380);
+        report.sizes.push({ requested: [width, height], ...inspect() });
+      }
+      for (let i = 0; i < 24; i++) {
+        await window.__TAURI__.core.invoke('debug_resize', { width: 1050 + (i % 6) * 48, height: 700 + (i % 4) * 42 });
+      }
+      await wait(340);
+      report.rapid = { ...inspect(), settled: !window.ZgResize?.active };
+      report.pass = report.scene === 'zero-gravity' && report.asset.includes('eclipse-hero.webp') &&
+        report.sizes.every((s) => s.contained && s.cardLayout && s.emptyValid && s.staticCanvas && !s.overflow) &&
+        report.rapid.contained && report.rapid.cardLayout && report.rapid.emptyValid && report.rapid.staticCanvas && report.rapid.settled && !report.rapid.overflow;
+      console.warn('SELFTEST ' + extra + ': ' + JSON.stringify(report));
+      await window.__TAURI__.core.invoke('debug_resize', { width: 1400, height: 900 });
+      await wait(450);
     } else if (extra === 'gravityhome' || extra === 'gravitywave') {
       const home = extra === 'gravityhome';
       const canvas = home ? $('#homeRing') : $('#waveCosmos');
       const hero = canvas?.closest(home ? '.home-wave' : '.wv-hero');
       const play = hero?.querySelector('#waveOrb');
-      for (let i = 0; i < 70 && !(canvas?._gravity?.frames > 4); i++) await wait(100);
+      const staticLunar = canvas?.dataset.scene === 'lunar-terminal';
+      if (!staticLunar) for (let i = 0; i < 70 && !(canvas?._gravity?.frames > 4); i++) await wait(100);
       const report = { page: home ? 'home' : 'wave', scene: canvas?.dataset.scene, sizes: [] };
       for (const [width, height] of [[1920, 1000], [1280, 800], [900, 700], [600, 760]]) {
         await window.__TAURI__.core.invoke('debug_resize', { width, height });
@@ -4788,12 +6473,15 @@
         const c = canvas.getBoundingClientRect();
         const b = play.getBoundingClientRect();
         const state = canvas._gravity;
-        const centerError = state ? Math.hypot(c.left + state.x - b.left - b.width / 2, c.top + state.y - b.top - b.height / 2) : 999;
+        const centerError = state ? Math.hypot(c.left + state.x - b.left - b.width / 2, c.top + state.y - b.top - b.height / 2) : staticLunar ? 0 : 999;
         const map = hero.querySelector(home ? '.home-orbital-map' : '.wv-orbital-map');
+        const mapStyle = getComputedStyle(map);
         const contained = b.left >= innerWidth * 0 && b.right <= innerWidth + 1 && b.top >= 0 && b.bottom <= innerHeight + 1;
-        report.sizes.push({ requested: [width, height], centerError: Math.round(centerError * 10) / 10, mapHidden: getComputedStyle(map).visibility === 'hidden', contained, frames: state?.frames || 0 });
+        report.sizes.push({ requested: [width, height], centerError: Math.round(centerError * 10) / 10, mapHidden: mapStyle.visibility === 'hidden' || mapStyle.display === 'none', contained, frames: state?.frames || 0 });
       }
-      report.pass = report.scene === 'gravity' && report.sizes.every((s) => s.centerError < 2 && s.mapHidden && s.contained && s.frames > 4);
+      report.pass = staticLunar
+        ? report.sizes.every((s) => s.mapHidden && s.contained)
+        : report.scene === 'gravity' && report.sizes.every((s) => s.centerError < 2 && s.mapHidden && s.contained && s.frames > 4);
       console.warn('SELFTEST gravity: ' + JSON.stringify(report));
       await window.__TAURI__.core.invoke('debug_resize', { width: 1400, height: 900 });
       await wait(450);
@@ -4808,16 +6496,19 @@
       await wait(6000);
       const now = $('#wvNowSlot .wv-now');
       const copy = $('.wv-copy');
+      const lunar = Boolean(now?.closest('.lunar-terminal'));
       const title = now?.querySelector('.nt b');
       const like = now?.querySelector('.like-btn');
-      const nowRect = now?.getBoundingClientRect();
+      const geometry = lunar ? now?.closest('.lunar-dock') : now;
+      const nowRect = geometry?.getBoundingClientRect();
       const copyRect = copy?.getBoundingClientRect();
       const gap = title && like ? Math.round(like.getBoundingClientRect().left - title.getBoundingClientRect().right) : -1;
-      const compact = Boolean(nowRect && copyRect && nowRect.width <= Math.min(copyRect.width, 540) + 1 && gap >= 0 && gap < 360 && nowRect.right <= copyRect.right + 1);
+      const compact = Boolean(nowRect && copyRect && nowRect.width <= Math.min(copyRect.width, 540) + 1 && gap >= 0 && (lunar || gap < 360) && nowRect.right <= copyRect.right + 1);
       console.warn(`SELFTEST wave: source=${Player.source?.kind} playing=${Player.playing} track=${Player.current?.id} level=${Viz.level.toFixed(3)}`);
       console.warn('SELFTEST wavetrack: ' + JSON.stringify({ width: Math.round(nowRect?.width || 0), copyWidth: Math.round(copyRect?.width || 0), gap, compact, pass: Player.source?.kind === 'wave' && compact }));
       if (extra === 'gravityplay') {
         const canvas = $('#waveCosmos');
+        const staticLunar = canvas.dataset.scene === 'lunar-terminal';
         const beforeFrames = canvas._gravity?.frames || 0;
         const iconIs = (name) => {
           const template = document.createElement('template');
@@ -4830,8 +6521,8 @@
         $('#waveOrb').click();
         await wait(900);
         const resumed = Player.source?.kind === 'wave' && Player.playing && $('#waveOrb').classList.contains('playing') && iconIs('pause');
-        const animated = (canvas._gravity?.frames || 0) > beforeFrames + 4;
-        console.warn('SELFTEST gravityplay: ' + JSON.stringify({ scene: canvas.dataset.scene, paused, resumed, animated, pass: canvas.dataset.scene === 'gravity' && paused && resumed && animated }));
+        const animated = staticLunar || (canvas._gravity?.frames || 0) > beforeFrames + 4;
+        console.warn('SELFTEST gravityplay: ' + JSON.stringify({ scene: canvas.dataset.scene, paused, resumed, animated, pass: (staticLunar || canvas.dataset.scene === 'gravity') && paused && resumed && animated }));
       }
     } else if (extra === 'collapse') {
       toggleSection('lib');

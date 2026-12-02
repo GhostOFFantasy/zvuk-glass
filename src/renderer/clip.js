@@ -1171,6 +1171,8 @@
       const el = document.createElement('div');
       el.className = 'clip-offer glass-menu';
       el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', 'Подстройка клипа');
+      el._returnFocus = document.activeElement;
       el.innerHTML = `<div class="co-head">
           <span class="co-mark">${icon('video')}</span>
           <div class="co-tt"><b>Подстроить клип?</b><span>${esc(t.title)}</span></div>
@@ -1181,6 +1183,7 @@
           <button class="btn small" data-co="close">Не сейчас</button>
           <button class="btn small primary" data-co="ok">Подстроить</button>
         </div>`;
+      trapFocus(el, { onEscape: () => this.hide() });
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-co]');
         if (!b) return;
@@ -1208,9 +1211,13 @@
       const el = this.el;
       this.el = null;
       if (!el) return;
-      if (now) return el.remove();
-      el.classList.add('out');
-      setTimeout(() => el.remove(), 260);
+      const restore = el.contains(document.activeElement) ? el._returnFocus : null;
+      if (now) el.remove();
+      else {
+        el.classList.add('out');
+        setTimeout(() => el.remove(), 260);
+      }
+      if (restore?.isConnected) restore.focus({ preventScroll: true });
     },
 
     /** «Да»: подстраиваем уже включённый клип, не меняя выбранный пользователем фон. */

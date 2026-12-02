@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data: blob: http://zgm.localhost https://zvuk.com https://*.zvuk.com https://zvooq.com https://*.zvooq.com https://*.sbercloud.ru https://i.ytimg.com; media-src 'self' blob: http://zgs.localhost http://zgm.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost http://zgs.localhost; font-src 'self' data:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'" />
-  <title>Zvuk Nova</title>
+  <title>Zvuk Glass</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="glass-ui.css" />
   <link rel="stylesheet" href="orbital-theme.css" />
@@ -19,6 +19,11 @@
   <link rel="stylesheet" href="nova-cohesion.css" />
   <link rel="stylesheet" href="nova-precision.css" />
   <link rel="stylesheet" href="nova-refinement.css" />
+  <link rel="stylesheet" href="lunar-terminal.css" />
+  <link rel="stylesheet" href="sync-redesign.css" />
+  <link rel="stylesheet" href="translation.css" />
+  <link rel="stylesheet" href="np-scale.css" />
+  <link rel="stylesheet" href="viz-scale.css" />
 </head>
 <body>
   <!-- Фон: размытая обложка / свои обои / видео / градиент + цветные пятна -->
@@ -47,9 +52,9 @@
 
   <div id="app" class="hidden">
     <header class="titlebar">
-      <div class="brand" aria-label="Zvuk Nova — музыка вместе с Новой">
+      <div class="brand" aria-label="Zvuk Glass">
         <img class="brand-logo" src="brand.svg" alt="" />
-        <span class="brand-word"><b>ZVUK</b><strong>NOVA</strong></span>
+        <span class="brand-word"><b>ZVUK</b><strong>GLASS</strong></span>
       </div>
       <div class="tb-nav">
         <button class="icon-btn glass-btn" data-act="back" title="Назад (Alt+←)" id="btnBack"><span class="i" data-icon="chevronLeft"></span></button>
@@ -57,7 +62,7 @@
       </div>
       <label class="search-pill glass" id="searchPill">
         <span class="i" data-icon="search"></span>
-        <input id="searchInput" type="search" placeholder="Треки, альбомы, исполнители…" autocomplete="off" spellcheck="false" />
+        <input id="searchInput" type="search" placeholder="Треки, альбомы, исполнители…" aria-label="Поиск: треки, альбомы, исполнители" autocomplete="off" spellcheck="false" />
         <kbd>Ctrl K</kbd>
       </label>
       <div class="recent-top hidden" id="recentTop" role="group" aria-label="Последние поисковые запросы">
@@ -77,7 +82,7 @@
         <nav class="nav" id="mainNav">
           <button class="nav-item" data-act="nav" data-view="home" title="Главная"><span class="i" data-icon="home"></span><span class="lbl">Главная</span></button>
           <button class="nav-item" data-act="nav" data-view="wave" title="Музыкальная орбита"><span class="i" data-icon="wave"></span><span class="lbl">Музыкальная орбита</span></button>
-          <button class="nav-item nav-pulse" data-act="nav" data-view="pulse" title="NOVA: Синхронизация — ритм-игра"><span class="i" data-icon="pulse"></span><span class="lbl">NOVA: Синхронизация</span></button>
+          <button class="nav-item nav-pulse" data-act="nav" data-view="pulse" title="Синхронизация — ритм-игра"><span class="i" data-icon="pulse"></span><span class="lbl">Синхронизация</span></button>
           <button class="nav-item" data-act="nav" data-view="popular" title="Популярное"><span class="i" data-icon="fire"></span><span class="lbl">Популярное</span></button>
           <button class="nav-item" data-act="nav" data-view="search" title="Поиск"><span class="i" data-icon="search"></span><span class="lbl">Поиск</span></button>
           <button class="nav-item" data-act="nav" data-view="visualizer" title="Визуализатор"><span class="i" data-icon="viz"></span><span class="lbl">Визуализатор</span></button>
@@ -117,10 +122,11 @@
     </main>
 
     <aside class="side-panel glass panel" id="sidePanel">
-      <div class="sp-tabs">
+      <div class="sp-tabs" id="spTabs">
         <div class="seg" id="spSeg">
           <button data-act="panel" data-panel="queue">Очередь</button>
           <button data-act="panel" data-panel="lyrics">Текст</button>
+          <button id="spTranslateBtn" data-act="translation-toggle" aria-pressed="false" title="Перевод текста песни"><span class="translate-label">Перевод</span></button>
         </div>
         <button class="icon-btn" data-act="panel-close" title="Закрыть"><span class="i" data-icon="close"></span></button>
       </div>
@@ -155,7 +161,6 @@
       <div class="pl-right">
         <button class="q-badge" id="plQuality" data-act="quality-menu" title="Качество звука">FLAC</button>
         <button class="icon-btn" id="plEqBtn" data-act="nav" data-view="equalizer" title="Эквалайзер"><span class="i" data-icon="eq"></span></button>
-        <button class="nova-player-btn" id="plNovaBtn" data-act="panel" data-panel="nova" title="Нова — живой помощник" aria-label="Открыть Нову"><img data-nova-avatar data-nova-pose src="assets/nova/emotions/thoughtful.webp" alt=""><i></i></button>
         <button class="icon-btn" id="plLyricsBtn" data-act="panel" data-panel="lyrics" title="Текст песни"><span class="i" data-icon="lyrics"></span></button>
         <button class="icon-btn" id="plQueueBtn" data-act="panel" data-panel="queue" title="Очередь"><span class="i" data-icon="queue"></span></button>
         <button class="icon-btn" id="plVolBtn" data-act="mute" title="Без звука"><span class="i" data-icon="vol2"></span></button>
@@ -191,6 +196,7 @@
       <div class="np-actions">
         <button class="icon-btn like-btn" id="npLike" data-act="like-current" title="Нравится"><span class="i" data-icon="heart"></span></button>
         <button class="chip" id="npLyricsBtn" data-act="np-lyrics" title="Текст песни"><span class="i" data-icon="lyrics"></span>Текст</button>
+        <button class="chip" id="npTranslateBtn" data-act="translation-toggle" aria-pressed="false" title="Перевод текста песни"><span class="i" data-icon="globe"></span><span class="translate-label">Перевод</span></button>
         <button class="chip" id="npVizBtn" data-act="np-viz" title="Визуализатор под ритм"><span class="i" data-icon="viz"></span>Визуализатор</button>
         <div class="np-eq-wrap">
           <button class="chip" id="npEqBtn" data-act="np-eq" title="Эквалайзер"><span class="i" data-icon="eq"></span>Эквалайзер</button>
@@ -212,9 +218,9 @@
   <section id="login" class="login hidden">
     <div class="login-card glass panel liquid">
       <div class="login-intro">
-        <div class="page-kicker"><span class="signal-dot"></span>Музыка, вместе с Новой</div>
+        <div class="page-kicker"><span class="signal-dot"></span>Музыка в вашем пространстве</div>
         <img class="brand-logo big" src="brand.svg" alt="" />
-        <h1>ZVUK<br><span>NOVA</span></h1>
+        <h1>ZVUK<br><span>GLASS</span></h1>
         <p class="muted">Ваша музыка — в новом пространстве. Подключите аккаунт Zvuk, чтобы открыть свою орбиту.</p>
         <div class="login-orbit" aria-hidden="true"><i></i><i></i><span></span></div>
       </div>
@@ -243,7 +249,7 @@
         <button class="btn" type="submit">Войти</button>
       </form>
       <p class="muted small" style="margin:14px 0 0">Токен хранится только на этом компьютере в зашифрованном виде. Пароль от Zvuk приложению не нужен.</p>
-      <div class="login-error hidden" id="loginError"></div>
+      <div class="login-error hidden" id="loginError" role="alert" aria-atomic="true"></div>
       </div>
     </div>
   </section>
@@ -251,6 +257,7 @@
   <div class="suggest glass-menu hidden" id="suggest"></div>
   <div id="menuLayer"></div>
   <div id="modalLayer"></div>
+  <div id="srStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="toasts"></div>
   <audio id="audio" preload="auto" crossorigin="anonymous"></audio>
 
@@ -270,8 +277,6 @@
   <script src="player.js"></script>
   <script src="views.js"></script>
   <script src="np.js"></script>
-  <script src="nova-dialogue.js"></script>
-  <script src="nova.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -91,6 +91,10 @@
     el.className = 'cf-item';
     el.dataset.qi = i;
     el.dataset.tid = t.id;
+    el.dataset.title = t.title;
+    el.dataset.artists = artistsText(t.artists);
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
     el.innerHTML = `<div class="cf-card"><div class="cf-tilt"><div class="cf-art">
         <img src="${esc(cover(t, 600))}" alt="" draggable="false">
         <div class="cf-dim"></div><div class="cf-shine"></div>
@@ -149,12 +153,18 @@
   function place(el, offOverride, force = false) {
     const size = layout.size || el.offsetWidth || flow.clientHeight;
     const off = offOverride != null ? offOverride : ringOffset(+el.dataset.qi);
+    const current = +el.dataset.qi === Player.index;
+    const action = current ? (Player.playing ? 'Пауза' : 'Играть') : 'Слушать';
+    const label = `${action}: ${[el.dataset.title, el.dataset.artists].filter(Boolean).join(' — ')}`;
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
     const poseKey = `${off}|${size}|${layout.width}|${layout.classic ? 1 : 0}`;
     if (!force && el._poseKey === poseKey) return;
     el._poseKey = poseKey;
     const { t, o, ry, labelScale } = base(off, size, el);
     el.style.transform = t;
     el.style.opacity = o;
+    el.tabIndex = o > 0.02 ? 0 : -1;
+    el.setAttribute('aria-hidden', String(o <= 0.02));
     el.style.setProperty('--label-scale', labelScale.toFixed(3));
     el.dataset.bry = ry;
     el.dataset.ringOff = off;
@@ -188,6 +198,8 @@
       if (!want.has(i) || !q[i] || el.dataset.tid !== String(q[i].id)) {
         items.delete(i);
         el.style.pointerEvents = 'none';
+        el.tabIndex = -1;
+        el.setAttribute('aria-hidden', 'true');
         const previous = +el.dataset.ringOff || ringOffset(i) || 1;
         place(el, classic ? (previous > 0 ? 4 : -4) : Math.sign(previous) * (RING_RANGE + 1));
         el.classList.add('recycling');
@@ -245,10 +257,10 @@
   let eqBuilt = false;
   function eqBuild() {
     const E = Views.eq;
-    eqBox.innerHTML = `<div class="ne-head"><b>Эквалайзер</b><span class="ne-state"></span><button class="switch" data-ne="on" title="Включить / выключить"></button></div>
+    eqBox.innerHTML = `<div class="ne-head"><b>Эквалайзер</b><span class="ne-state"></span><button class="switch" data-ne="on" role="switch" aria-label="Включить эквалайзер" aria-checked="false" title="Включить / выключить"></button></div>
       <div class="ne-bands">${AudioFX.FREQS.map((f, i) => E.slider(i, AudioFX.LABELS[i])).join('')}</div>
       <div class="ne-presets" data-ne="presets"></div>
-      <div class="ne-foot"><div class="ne-opt"><button class="switch" data-ne="comp"></button>Компрессор</div>
+      <div class="ne-foot"><div class="ne-opt"><button class="switch" data-ne="comp" role="switch" aria-label="Компрессор" aria-checked="false"></button>Компрессор</div>
         <button class="chip" data-ne="reset" title="Все полосы на 0 дБ">${icon('refresh')}Сброс</button>
         <button class="chip" data-ne="full" title="Открыть полный эквалайзер">Подробнее${icon('chevronRight')}</button></div>`;
     E.bind(eqBox.querySelector('.ne-bands'), eqSync);
@@ -287,8 +299,12 @@
     if (!eqBuilt || eqBox.classList.contains('hidden')) return;
     const e = AudioFX.eq;
     eqBox.classList.toggle('off', !e.enabled);
-    eqBox.querySelector('[data-ne="on"]').classList.toggle('on', e.enabled);
-    eqBox.querySelector('[data-ne="comp"]').classList.toggle('on', e.compressor);
+    const enabled = eqBox.querySelector('[data-ne="on"]');
+    const compressor = eqBox.querySelector('[data-ne="comp"]');
+    enabled.classList.toggle('on', e.enabled);
+    enabled.setAttribute('aria-checked', String(e.enabled));
+    compressor.classList.toggle('on', e.compressor);
+    compressor.setAttribute('aria-checked', String(e.compressor));
     eqBox.querySelector('.ne-state').textContent = e.enabled ? AudioFX.presetName() : 'выключен';
     Views.eq.paint(eqBox, '');
     // ряд пресетов перерисовываем только при смене пресета — иначе сбрасывается прокрутка
@@ -308,24 +324,36 @@
 
   let openTimer = 0;
   let closeTimer = 0;
+  let eqFocus = null;
+  let eqTrigger = null;
+  eqBtn.setAttribute('aria-controls', 'npEq');
+  eqBtn.setAttribute('aria-expanded', 'false');
   const NP = {
     get eqOpen() {
       return !eqBox.classList.contains('hidden');
     },
     toggleEq() {
       if (this.eqOpen) return this.closeEq();
+      eqTrigger = document.activeElement;
       if (!eqBuilt) eqBuild();
       lastPreset = null;
       eqBox.classList.remove('hidden');
       eqBtn.classList.add('on');
+      eqBtn.setAttribute('aria-expanded', 'true');
       eqSync();
+      if (!eqFocus) eqFocus = trapFocus(eqBox, { initial: '[data-ne="on"]', onEscape: () => this.closeEq() });
+      eqFocus.focus();
       const row = eqBox.querySelector('.ne-presets');
       const on = row.querySelector('.chip.on');
       row.scrollLeft = on ? on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2 : 0;
     },
-    closeEq() {
+    closeEq(restoreFocus = true) {
+      const wasOpen = this.eqOpen;
       eqBox.classList.add('hidden');
       eqBtn.classList.remove('on');
+      eqBtn.setAttribute('aria-expanded', 'false');
+      if (wasOpen && restoreFocus && eqTrigger?.isConnected) eqTrigger.focus({ preventScroll: true });
+      eqTrigger = null;
     },
     get isOpen() {
       return !root.classList.contains('hidden');
@@ -347,7 +375,8 @@
       if (window.ClipOffer) ClipOffer.npOpened(); // предложить клип и подстройку
     },
     close() {
-      this.closeEq();
+      const returnFocus = root.contains(document.activeElement) ? document.querySelector('.pl-cover') : null;
+      this.closeEq(false);
       if (window.ClipOffer) ClipOffer.hide();
       clearTimeout(openTimer);
       document.body.classList.remove('np-open');
@@ -361,6 +390,7 @@
         this._unmountScene();
         for (const el of items.values()) el.remove();
         items.clear();
+        if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       }, 360);
     },
     toggleLyrics() {
@@ -409,7 +439,27 @@
     },
     render,
   };
-  window.addEventListener('resize', debounce(render, 80));
+  const debouncedRender = debounce(render, 80);
+  let resizeRaf = 0;
+  let lastResizeRender = 0;
+  window.addEventListener('resize', () => {
+    if (!NP.isOpen) return;
+    if (!window.ZgResize?.active) { debouncedRender(); return; }
+    const now = performance.now();
+    if (resizeRaf || now - lastResizeRender < 32) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      lastResizeRender = performance.now();
+      render();
+    });
+  }, { passive: true });
+  window.addEventListener('zg:window-resizing', (event) => {
+    if (event.detail?.active || !NP.isOpen) return;
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = 0;
+    render();
+  });
   Player.on('modes', () => { if (NP.isOpen) render(); });
+  Player.on('state', () => { if (NP.isOpen) render(); });
   window.NP = NP;
 })();

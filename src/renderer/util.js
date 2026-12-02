@@ -72,7 +72,7 @@
   const releaseType = (t) => RELEASE_TYPES[t] || 'Альбом';
   const artistsText = (arr) => (arr || []).map((a) => a.title).join(', ');
   const artistsLinks = (arr) =>
-    (arr || []).map((a) => `<span class="lnk" data-act="nav" data-view="artist" data-id="${esc(a.id)}">${esc(a.title)}</span>`).join(', ');
+    (arr || []).map((a) => `<span class="lnk" role="link" tabindex="0" data-act="nav" data-view="artist" data-id="${esc(a.id)}" aria-label="Открыть исполнителя: ${esc(a.title)}">${esc(a.title)}</span>`).join(', ');
 
   function debounce(fn, ms) {
     let t;
@@ -180,10 +180,24 @@
   api.auditCache = () => window.__ZG_ARGS__?.screenshot ? { size: cache.size, limit: CACHE_MAX } : null;
 
   // ---------- Уведомления ----------
+  let announceSeq = 0;
+  function announce(message) {
+    const target = $('#srStatus');
+    if (!target) return;
+    const seq = ++announceSeq;
+    target.textContent = '';
+    // Одинаковые сообщения подряд тоже должны объявляться, но гонки отменяются.
+    setTimeout(() => {
+      if (seq === announceSeq) target.textContent = String(message || '').trim();
+    }, 40);
+  }
+  window.announce = announce;
   function toast(msg, { error = false, iconName = null, ms = 3200 } = {}) {
     const box = $('#toasts');
     const el = document.createElement('div');
     el.className = 'toast glass-menu' + (error ? ' err' : '');
+    el.setAttribute('role', error ? 'alert' : 'status');
+    el.setAttribute('aria-atomic', 'true');
     el.innerHTML = (iconName ? icon(iconName) : '') + `<span>${esc(msg)}</span>`;
     box.appendChild(el);
     setTimeout(() => {
@@ -192,55 +206,160 @@
     }, ms);
   }
 
+  // ---------- Общий фокус диалогов ----------
+  function trapFocus(back, { initial = null, onEscape = null } = {}) {
+    const dialog = back.matches('[role="dialog"]') ? back : back.querySelector('[role="dialog"]') || back;
+    const items = () => [...dialog.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    const focus = (target = initial) => {
+      const wanted = typeof target === 'function' ? target() : typeof target === 'string' ? dialog.querySelector(target) : target;
+      const first = wanted && wanted.getClientRects ? wanted : items()[0];
+      first?.focus({ preventScroll: true });
+      return first || null;
+    };
+    back.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && onEscape) {
+        e.preventDefault();
+        e.stopPropagation();
+        onEscape();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = items();
+      if (!list.length) return e.preventDefault();
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialog.contains(active))) {
+        e.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!e.shiftKey && (active === last || !dialog.contains(active))) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    });
+    return { focus, items };
+  }
+  window.trapFocus = trapFocus;
+
   // ---------- Контекстное меню ----------
   let menuEl = null;
-  function closeMenu() {
+  let menuTrigger = null;
+  function closeMenu(restoreFocus = true) {
+    const trigger = menuTrigger;
+    menuTrigger = null;
     if (menuEl) {
       menuEl.remove();
       menuEl = null;
     }
+    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
+  const menuItems = (root) => [...root.querySelectorAll('.mi')].filter((el) => !el.disabled && el.getClientRects().length);
+  function focusMenuItem(item, root) {
+    if (!item) return;
+    menuItems(root).forEach((el) => { el.tabIndex = -1; });
+    item.tabIndex = 0;
+    item.focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!menuEl) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeMenu(true);
+      return;
+    }
+    if (e.key === 'Tab') {
+      closeMenu(true);
+      return;
+    }
+    const sub = menuEl.subEl;
+    if (e.key === 'ArrowLeft' && sub) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const parent = sub._parentItem;
+      sub.remove();
+      menuEl.subEl = null;
+      if (parent) {
+        parent.classList.remove('open');
+        parent.setAttribute('aria-expanded', 'false');
+        focusMenuItem(parent, menuEl);
+      }
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      const item = document.activeElement.closest('.mi');
+      if (item?.getAttribute('aria-haspopup') === 'menu') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        item.click();
+      }
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const current = sub && sub.contains(document.activeElement) ? sub : menuEl;
+    const items = menuItems(current);
+    if (!items.length) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const at = items.indexOf(document.activeElement);
+    let next = at;
+    if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = items.length - 1;
+    else next = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    focusMenuItem(items[next], current);
+  }, true);
   /**
    * items: [{ label, icon, onClick, danger, sub: [...], sep: true, header: html }]
    */
   function openMenu(x, y, items) {
-    closeMenu();
+    closeMenu(false);
+    const trigger = document.activeElement;
     const layer = $('#menuLayer');
     const build = (list) => {
       const m = document.createElement('div');
       m.className = 'ctx glass-menu';
+      m.setAttribute('role', 'menu');
+      m.setAttribute('aria-label', 'Контекстное меню');
       for (const it of list) {
         if (it.sep) {
-          m.insertAdjacentHTML('beforeend', '<div class="sep"></div>');
+          m.insertAdjacentHTML('beforeend', '<div class="sep" role="separator"></div>');
           continue;
         }
         if (it.header) {
-          m.insertAdjacentHTML('beforeend', `<div class="mh">${it.header}</div><div class="sep"></div>`);
+          m.insertAdjacentHTML('beforeend', `<div class="mh" role="presentation">${it.header}</div><div class="sep" role="separator"></div>`);
           continue;
         }
         const b = document.createElement('button');
+        b.type = 'button';
         b.className = 'mi' + (it.danger ? ' danger' : '');
+        b.tabIndex = -1;
+        b.setAttribute('role', 'menuitem');
         b.innerHTML = (it.icon ? icon(it.icon) : '<span class="i"></span>') + `<span>${esc(it.label)}</span>` + (it.sub ? icon('chevronRight', 'arrow') : '');
         if (it.sub) {
+          b.setAttribute('aria-haspopup', 'menu');
+          b.setAttribute('aria-expanded', 'false');
           b.addEventListener('click', (e) => {
             e.stopPropagation();
-            const old = m.querySelector('.ctx');
-            m.querySelectorAll('.mi.open').forEach((x) => x.classList.remove('open'));
-            if (old) old.remove();
+            m.querySelectorAll('.mi.open').forEach((x) => {
+              x.classList.remove('open');
+              x.setAttribute('aria-expanded', 'false');
+            });
+            menuEl.subEl?.remove();
             const sub = build(typeof it.sub === 'function' ? it.sub() : it.sub);
             sub.classList.add('sub');
+            sub._parentItem = b;
             b.classList.add('open');
+            b.setAttribute('aria-expanded', 'true');
             document.body.appendChild(sub);
             const r = b.getBoundingClientRect();
             place(sub, r.right + 4, r.top - 6, r.left - 4);
             sub.dataset.parent = '1';
-            menuEl.subEl && menuEl.subEl.remove();
             menuEl.subEl = sub;
+            focusMenuItem(menuItems(sub)[0], sub);
           });
         } else {
           b.addEventListener('click', (e) => {
             e.stopPropagation();
-            closeMenu();
+            closeMenu(true);
             it.onClick && it.onClick();
           });
         }
@@ -260,36 +379,44 @@
     layer.appendChild(m);
     place(m, x, y);
     menuEl = m;
+    menuTrigger = trigger;
     const origRemove = m.remove.bind(m);
     m.remove = () => {
       if (m.subEl) m.subEl.remove();
       origRemove();
     };
+    focusMenuItem(menuItems(m)[0], m);
   }
   document.addEventListener('mousedown', (e) => {
-    if (menuEl && !e.target.closest('.ctx')) closeMenu();
+    if (menuEl && !e.target.closest('.ctx')) closeMenu(false);
   });
-  window.addEventListener('blur', closeMenu);
-  window.addEventListener('resize', closeMenu);
+  window.addEventListener('blur', () => closeMenu(false));
+  window.addEventListener('resize', () => closeMenu(false));
 
   // ---------- Модальные окна ----------
   function modal({ title, text = '', input = null, okText = 'Готово', danger = false, cancelText = 'Отмена' }) {
     return new Promise((resolve) => {
+      const trigger = document.activeElement;
       const back = document.createElement('div');
       back.className = 'modal-back';
-      back.innerHTML = `<form class="modal glass panel">
+      back.innerHTML = `<form class="modal glass panel" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <h3>${esc(title)}</h3>
         ${text ? `<p>${esc(text)}</p>` : ''}
-        ${input !== null ? `<input class="input" maxlength="120" value="${esc(input)}" />` : ''}
+        ${input !== null ? `<input class="input" maxlength="120" value="${esc(input)}" aria-label="${esc(title)}" />` : ''}
         <div class="btns"><button type="button" class="btn" data-x>${esc(cancelText)}</button><button type="submit" class="btn ${danger ? 'danger' : 'primary'}">${esc(okText)}</button></div>
       </form>`;
       $('#modalLayer').appendChild(back);
       const form = back.querySelector('form');
       const inp = back.querySelector('input');
+      let completed = false;
       const done = (v) => {
+        if (completed) return;
+        completed = true;
         back.remove();
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
         resolve(v);
       };
+      const focus = trapFocus(back, { initial: () => inp || form.querySelector('[type=submit]'), onEscape: () => done(null) });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         if (inp && !inp.value.trim()) return inp.focus();
@@ -297,19 +424,42 @@
       });
       back.querySelector('[data-x]').addEventListener('click', () => done(null));
       back.addEventListener('mousedown', (e) => e.target === back && done(null));
-      back.addEventListener('keydown', (e) => e.key === 'Escape' && done(null));
-      setTimeout(() => (inp ? (inp.focus(), inp.select()) : form.querySelector('[type=submit]').focus()), 30);
+      setTimeout(() => {
+        if (!back.isConnected) return;
+        focus.focus();
+        if (inp) inp.select();
+      }, 30);
     });
   }
 
   // ---------- Слайдер ----------
   function slider(el, { onInput, onCommit }) {
     let dragging = false;
-    let lastValue = Math.max(0, Math.min(1, (parseFloat(el.querySelector('.fill')?.style.width) || 0) / 100));
+    const clamp = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+    let lastValue = clamp((parseFloat(el.querySelector('.fill')?.style.width) || 0) / 100);
+    const isVolume = el.classList.contains('vol');
+    el.setAttribute('role', 'slider');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', isVolume ? 'Громкость' : 'Позиция трека');
+    el.setAttribute('aria-valuemin', '0');
+    el.setAttribute('aria-valuemax', '100');
+    const paint = (v, buf) => {
+      lastValue = clamp(v);
+      el.querySelector('.fill').style.width = lastValue * 100 + '%';
+      el.querySelector('.thumb').style.left = lastValue * 100 + '%';
+      el.setAttribute('aria-valuenow', String(Math.round(lastValue * 100)));
+      if (isVolume) el.setAttribute('aria-valuetext', `${Math.round(lastValue * 100)}%`);
+      else {
+        const duration = Player.audio.duration || Player.current?.duration || 0;
+        el.setAttribute('aria-valuetext', `${fmtTime(lastValue * duration)} из ${fmtTime(duration)}`);
+      }
+      if (buf != null && el.querySelector('.buf')) el.querySelector('.buf').style.width = clamp(buf) * 100 + '%';
+    };
+    paint(lastValue);
     const valueAt = (e) => {
       const r = el.getBoundingClientRect();
       if (!Number.isFinite(e.clientX) || r.width <= 0) return null;
-      return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      return clamp((e.clientX - r.left) / r.width);
     };
     const input = (e) => {
       const value = valueAt(e);
@@ -341,18 +491,34 @@
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', (e) => {
+      if (dragging || e.ctrlKey || e.altKey || e.metaKey) return;
+      const duration = Player.audio.duration || Player.current?.duration || 0;
+      const smallStep = isVolume || !duration ? 0.01 : Math.min(0.1, 5 / duration);
+      const largeStep = isVolume || !duration ? 0.1 : Math.min(0.25, 30 / duration);
+      let next = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = lastValue + smallStep;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = lastValue - smallStep;
+      else if (e.key === 'PageUp') next = lastValue + largeStep;
+      else if (e.key === 'PageDown') next = lastValue - largeStep;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = 1;
+      if (next == null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      next = clamp(next);
+      paint(next);
+      onInput && onInput(next);
+      onCommit && onCommit(next);
+    });
     return {
       set(v, buf) {
-        if (dragging) return;
-        el.querySelector('.fill').style.width = v * 100 + '%';
-        el.querySelector('.thumb').style.left = v * 100 + '%';
-        if (buf != null && el.querySelector('.buf')) el.querySelector('.buf').style.width = buf * 100 + '%';
+        if (dragging || !Number.isFinite(v)) return;
+        paint(v, buf);
       },
       setForce(v) {
         if (!Number.isFinite(v)) return;
-        lastValue = v;
-        el.querySelector('.fill').style.width = v * 100 + '%';
-        el.querySelector('.thumb').style.left = v * 100 + '%';
+        paint(v);
       },
       get dragging() {
         return dragging;

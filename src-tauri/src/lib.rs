@@ -18,6 +18,7 @@ mod store;
 #[cfg_attr(windows, path = "sync_windows.rs")]
 #[cfg_attr(not(windows), path = "sync_other.rs")]
 mod sync;
+mod translation;
 #[cfg_attr(windows, path = "updates_windows.rs")]
 #[cfg_attr(not(windows), path = "updates_android.rs")]
 mod updates;
@@ -39,6 +40,7 @@ use tauri::{
 use tokio::sync::watch;
 
 use crate::store::Store;
+use crate::translation::lyrics_translate;
 use crate::zvuk::{ApiError, Profile, ZvukClient};
 
 // ---------- Аргументы запуска ----------
@@ -53,6 +55,8 @@ struct Args {
     updtest: bool,
     /// Переносной тест: отдельные данные, свой экземпляр и никакой установки обновлений.
     portable: bool,
+    /// Проверка реального аккаунта на заранее скопированном профиле внутри рабочей папки.
+    account_test: Option<PathBuf>,
 }
 
 impl Args {
@@ -76,13 +80,14 @@ impl Args {
                 "--login-preview" => a.login_preview = true,
                 "--updtest" => a.updtest = true,
                 "--portable" => a.portable = true,
+                "--account-test" => a.account_test = v.map(PathBuf::from),
                 _ => {}
             }
         }
         a
     }
     fn demo(&self) -> bool {
-        self.screenshot.is_some()
+        self.screenshot.is_some() && self.account_test.is_none()
     }
 }
 
@@ -347,6 +352,12 @@ fn win_action(window: WebviewWindow, action: String) -> bool {
         "drag" => {
             let _ = window.start_dragging();
         }
+        "fullscreen" => {
+            let _ = window.set_fullscreen(true);
+        }
+        "windowed" => {
+            let _ = window.set_fullscreen(false);
+        }
         _ => {}
     }
     window.is_maximized().unwrap_or(false)
@@ -590,7 +601,7 @@ fn yt_parse(text: String) -> Option<String> {
 #[tauri::command]
 fn update_state(app: S<'_>, handle: AppHandle) -> Value {
     let mut state = app.updates.state(&handle);
-    if app.args.portable {
+    if app.args.portable || app.args.account_test.is_some() {
         state["state"] = json!("portable");
         state["portable"] = json!(true);
     }
@@ -599,8 +610,8 @@ fn update_state(app: S<'_>, handle: AppHandle) -> Value {
 
 #[tauri::command]
 async fn update_check(app: S<'_>, handle: AppHandle) -> Result<Value, ApiError> {
-    // Даже ручная проверка переносного теста не обращается к релизам и ничего не скачивает.
-    if app.args.portable {
+    // Тестовые копии не обращаются к релизам и ничего не скачивают.
+    if app.args.portable || app.args.account_test.is_some() {
         return Ok(update_state(app, handle));
     }
     Ok(app.updates.check(&handle).await)
@@ -608,7 +619,7 @@ async fn update_check(app: S<'_>, handle: AppHandle) -> Result<Value, ApiError> 
 
 #[tauri::command]
 fn update_install(app: S<'_>, handle: AppHandle) -> bool {
-    if !app.updates.has_ready() || app.updates.test {
+    if !app.updates.has_ready() || app.updates.test || app.args.account_test.is_some() {
         return false;
     }
     app.store.flush();
@@ -684,15 +695,21 @@ fn debug_mouse(app: S<'_>, window: WebviewWindow, x: f64, y: f64, kind: Option<S
         return;
     }
     let kind = kind.unwrap_or_else(|| "mouseMoved".into());
-    // «mouseDragged» — движение с зажатой левой кнопкой
-    let drag = kind == "mouseDragged";
-    let mut p = json!({ "type": if drag { "mouseMoved" } else { kind.as_str() }, "x": x, "y": y, "pointerType": "mouse" });
-    if drag {
-        p["button"] = json!("left");
-        p["buttons"] = json!(1);
-    } else if p["type"] != "mouseMoved" {
-        p["button"] = json!("left");
-        p["buttons"] = json!(if p["type"] == "mousePressed" { 1 } else { 0 });
+    let (event_type, button, buttons) = match kind.as_str() {
+        "mouseDragged" => ("mouseMoved", "left", 1),
+        "rightPressed" => ("mousePressed", "right", 2),
+        "rightDrag" => ("mouseMoved", "right", 2),
+        "rightReleased" => ("mouseReleased", "right", 0),
+        "mousePressed" => ("mousePressed", "left", 1),
+        "mouseReleased" => ("mouseReleased", "left", 0),
+        _ => (kind.as_str(), "left", 0),
+    };
+    let mut p = json!({ "type": event_type, "x": x, "y": y, "pointerType": "mouse" });
+    if event_type != "mouseMoved" || buttons > 0 {
+        p["button"] = json!(button);
+        p["buttons"] = json!(buttons);
+    }
+    if matches!(event_type, "mousePressed" | "mouseReleased") {
         p["clickCount"] = json!(1);
     }
     winx::cdp(&window, "Input.dispatchMouseEvent", p.to_string());
@@ -724,6 +741,9 @@ async fn ui_probe(window: WebviewWindow, width: u32) -> Option<Value> {
 // ---------- Окно ----------
 #[cfg(windows)]
 fn windows_data_dir(args: &Args) -> PathBuf {
+    if let Some(dir) = &args.account_test {
+        return dir.clone();
+    }
     if args.screenshot.is_some() && !args.portable {
         return std::env::temp_dir().join("zvuk-glass-screenshot");
     }
@@ -931,16 +951,36 @@ fn create_window(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<WebviewWin
         let app2 = app.clone();
         let w2 = win.clone();
         let hidden = std::sync::atomic::AtomicBool::new(false);
+        let bounds_generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         win.on_window_event(move |e| match e {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
                 if !shot && !matches!(e, WindowEvent::Focused(_)) {
-                    save_bounds(&app2, &w2);
+                    // Не делаем Win32-запросы геометрии на каждый пиксель перетаскивания.
+                    // Только последний отложенный запрос сохраняет итоговые границы окна.
+                    let ticket =
+                        bounds_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    let generation = bounds_generation.clone();
+                    let app3 = app2.clone();
+                    let w3 = w2.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+                        if generation.load(std::sync::atomic::Ordering::Relaxed) != ticket {
+                            return;
+                        }
+                        let w4 = w3.clone();
+                        let _ = w3.run_on_main_thread(move || save_bounds(&app3, &w4));
+                    });
                 }
                 // При восстановлении Windows не всегда присылает Resized: Focused снимает
                 // ложный win-hidden, иначе видимое окно могло остаться с остановленной сценой.
                 let min = w2.is_minimized().unwrap_or(false);
                 if hidden.swap(min, std::sync::atomic::Ordering::SeqCst) != min {
                     let _ = w2.emit("win:hidden", min);
+                }
+            }
+            WindowEvent::CloseRequested { .. } => {
+                if !shot {
+                    save_bounds(&app2, &w2);
                 }
             }
             _ => {}
@@ -952,7 +992,7 @@ fn create_window(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<WebviewWin
 #[cfg(desktop)]
 fn save_bounds(app: &App, w: &WebviewWindow) {
     let maximized = w.is_maximized().unwrap_or(false);
-    if w.is_minimized().unwrap_or(false) {
+    if w.is_minimized().unwrap_or(false) || w.is_fullscreen().unwrap_or(false) {
         return;
     }
     let scale = w.scale_factor().unwrap_or(1.0);
@@ -1041,6 +1081,7 @@ fn run_installed_if_newer() -> bool {
 #[cfg(windows)]
 fn windows_service_modes(args: &Args) -> bool {
     if !args.portable
+        && args.account_test.is_none()
         && args.screenshot.is_none()
         && std::env::args().all(|a| !a.starts_with("--diag"))
         && run_installed_if_newer()
@@ -1092,6 +1133,20 @@ pub fn run() {
     let args = Args::parse();
     #[cfg(windows)]
     {
+        if let Some(dir) = &args.account_test {
+            let live = std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("Zvuk Glass");
+            let same = match (dir.canonicalize(), live.canonicalize()) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => dir == &live,
+            };
+            if same {
+                eprintln!("Для --account-test нужна отдельная копия профиля, а не рабочая папка приложения");
+                return;
+            }
+        }
         if windows_service_modes(&args) {
             return;
         }
@@ -1105,8 +1160,8 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     #[cfg(windows)]
     {
-        if !shot && !args.portable {
-            // Обычный второй запуск показывает открытое окно. Переносной тест не перехватывает основную копию.
+        if !shot && !args.portable && args.account_test.is_none() {
+            // Обычный второй запуск показывает открытое окно. Тестовая копия не перехватывает основную.
             builder = builder.plugin(tauri_plugin_single_instance::init(|h, _, _| {
                 if let Some(w) = winx::main_window(h) {
                     let _ = w.unminimize();
@@ -1196,6 +1251,7 @@ pub fn run() {
             debug_resize,
             ui_probe,
             lyrics_external,
+            lyrics_translate,
         ])
         .setup(move |tapp| {
             let handle = tapp.handle().clone();
@@ -1225,7 +1281,8 @@ pub fn run() {
                 });
             }
             create_window(&handle, &app)?;
-            if (!shot || app.args.updtest) && !app.args.portable {
+            if (!shot || app.args.updtest) && !app.args.portable && app.args.account_test.is_none()
+            {
                 app.updates
                     .clone()
                     .start(handle.clone(), updates::first_check(shot));
@@ -1234,11 +1291,12 @@ pub fn run() {
                 // страховка: служебный запуск не висит вечно
                 let h = handle.clone();
                 let long = app.args.updtest
-                    || app
-                        .args
-                        .extra
-                        .as_deref()
-                        .is_some_and(|e| e.starts_with("clipsync") || e == "lyrext" || e == "pulsetest");
+                    || app.args.extra.as_deref().is_some_and(|e| {
+                        e.starts_with("clipsync")
+                            || e.starts_with("account")
+                            || e == "lyrext"
+                            || e == "pulsetest"
+                    });
                 let limit = if long { 300 } else { 60 };
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(limit));

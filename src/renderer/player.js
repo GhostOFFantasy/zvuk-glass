@@ -131,15 +131,23 @@
       this.emit('queue');
     },
 
+    _forgetFromOriginal(track) {
+      if (!this.original) return;
+      const index = this.original.indexOf(track);
+      if (index >= 0) this.original.splice(index, 1);
+    },
+
     removeAt(i) {
       if (i === this.index || i < 0 || i >= this.queue.length) return;
-      this.queue.splice(i, 1);
+      const [removed] = this.queue.splice(i, 1);
+      this._forgetFromOriginal(removed);
       if (i < this.index) this.index--;
       this.emit('queue');
     },
 
     clearUpcoming() {
-      this.queue.splice(this.index + 1);
+      const removed = this.queue.splice(this.index + 1);
+      for (const track of removed) this._forgetFromOriginal(track);
       this.emit('queue');
     },
 
@@ -406,8 +414,10 @@
       const t = this.current;
       if (!t || !audio.src) return;
       const pos = audio.currentTime || 0;
+      const shouldResume = !audio.paused && !audio.ended;
       if (!this._retried) {
-        // Ссылка могла протухнуть — запрашиваем свежую и продолжаем с того же места
+        // Ссылка могла протухнуть — запрашиваем свежую и продолжаем с того же места.
+        // Возобновляем только если звук уже играл: cue и качество на паузе не запускают воспроизведение сами.
         this._retried = true;
         try {
           const s = await window.zvuk.call('getStream', t.id, this.quality);
@@ -415,7 +425,8 @@
           this.stream = s;
           audio.src = s.url;
           audio.addEventListener('loadedmetadata', () => (audio.currentTime = pos), { once: true });
-          await audio.play();
+          if (shouldResume) await audio.play();
+          else this._state();
           return;
         } catch {}
       }

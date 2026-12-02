@@ -567,7 +567,7 @@ body.paused .tr .eqs i { animation-play-state: paused; }
 .qi .q1 { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qi .q2 { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qi .icon-btn { width: 30px; height: 30px; opacity: 0; }
-.qi:hover .icon-btn { opacity: 1; }
+.qi:hover .icon-btn, .qi:focus-within .icon-btn { opacity: 1; }
 .qi .i { width: 18px; height: 18px; }
 
 /* Текст песни */
@@ -577,6 +577,7 @@ body.paused .tr .eqs i { animation-play-state: paused; }
 .lyrics .ln.past { color: rgba(255, 255, 255, 0.55); }
 .lyrics .ln.cur { color: #fff; transform: scale(1.03); text-shadow: 0 0 22px rgba(255, 255, 255, 0.35); }
 .lyrics.plain { font: 500 16px/1.7 var(--font); color: var(--text-2); white-space: pre-wrap; padding: 10px 10px 40px; user-select: text; }
+.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; clip-path: inset(50%) !important; white-space: nowrap !important; border: 0 !important; }
 .empty { text-align: center; color: var(--text-3); padding: 40px 20px; }
 .empty .i { width: 46px; height: 46px; margin-bottom: 10px; opacity: 0.6; }
 .empty .btn { margin-top: 14px; }
@@ -1116,6 +1117,13 @@ body.paused .viz-disc img { animation-play-state: paused; }
 .eq-panel.off .eq-bands .vs, .eq-panel.off .vs.pre { opacity: 0.5; }
 .eq-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .vs { position: relative; display: flex; flex-direction: column; align-items: center; height: 100%; transition: opacity 0.4s; }
+.vs:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; border-radius: 8px; }
+.slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.slider:focus-visible .thumb { transform: scale(1); }
+.card:focus-visible, .tr .n:focus-visible, .tr img[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+.lnk:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.tp-card:focus-visible, .top-card:focus-visible, .qi:focus-visible, .ln:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+.cf-item:focus-visible .cf-tilt { outline: 2px solid var(--accent); outline-offset: 5px; }
 .vs .val { height: 26px; font-size: 12px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .vs .track { position: relative; flex: 1; width: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35); cursor: pointer; touch-action: none; }
 .vs .track::before { content: ''; position: absolute; left: -7px; right: -7px; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
@@ -1653,3 +1661,26 @@ body.perf-eco .wv-aurora i { animation: none !important; }
 /* Виртуальные списки сохраняют точную высоту и размеры строк; пустых областей в viewport нет. */
 .tracks.virtualized { display: block; position: relative; contain: layout style; }
 .tracks.virtualized > .tr { position: absolute; left: 0; right: 0; content-visibility: visible; }
+
+/* Ширина списка зависит не только от окна, но и от раскрытой боковой панели.
+   На узкой рабочей области оставляем название, длительность и всегда доступное меню. */
+#view { container: track-view / inline-size; }
+@container track-view (max-width: 600px) {
+  .tracks-head { display: none; }
+  .tracks:not(.tracks-grid) > .tr { grid-template-columns: 28px minmax(0, 1fr) 44px 32px; gap: 8px; padding-inline: 10px; }
+  .tracks:not(.tracks-grid) > .tr > .al,
+  .tracks:not(.tracks-grid) > .tr > .like-btn { display: none; }
+  .tracks:not(.tracks-grid) > .tr .ti { gap: 10px; overflow: hidden; }
+  .tracks:not(.tracks-grid) > .tr .ti img { width: 38px; height: 38px; }
+  .tracks:not(.tracks-grid) > .tr .tt { flex: 1; min-width: 0; overflow: hidden; }
+  .tracks:not(.tracks-grid) > .tr .more-btn { width: 32px; opacity: 1; }
+}
+@container track-view (max-width: 430px) {
+  .tracks:not(.tracks-grid) > .tr { grid-template-columns: minmax(0, 1fr) 32px; }
+  .tracks:not(.tracks-grid) > .tr > .n,
+  .tracks:not(.tracks-grid) > .tr > .du { display: none; }
+}
+
+/* «Далее» в большой очереди: в DOM только видимые позиции и небольшой запас. */
+.q-next-list.virtualized { display: block; position: relative; contain: layout style; }
+.q-next-list.virtualized > .qi { position: absolute; left: 0; right: 0; }

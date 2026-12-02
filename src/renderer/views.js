@@ -16,12 +16,13 @@
     const liked = App.likes.track.has(String(t.id));
     const cur = Player.current && String(Player.current.id) === String(t.id);
     const noAlbum = o.album === false;
+    const playLabel = `Слушать: ${t.title} — ${artistsText(t.artists)}`;
     return `<div class="tr${noAlbum ? ' no-album' : ''}${cur ? ' playing' : ''}" data-track="${esc(t.id)}" data-list="${listId}" data-idx="${i}">
-      <div class="n" data-act="play-row"><span class="num">${o.num ? o.num(t, i) : i + 1}</span><span class="pi" data-play-icon>${cur && Player.playing ? ICONS.pause : ICONS.play}</span><span class="eqs"><i></i><i></i><i></i></span></div>
-      <div class="ti">${o.cover === false ? '' : `<img loading="lazy" decoding="async" src="${esc(cover(t, 96))}" alt="" data-act="play-row" style="cursor:pointer" title="Слушать">`}
+      <div class="n" role="button" tabindex="0" data-act="play-row" aria-label="${esc(playLabel)}"><span class="num">${o.num ? o.num(t, i) : i + 1}</span><span class="pi" data-play-icon>${cur && Player.playing ? ICONS.pause : ICONS.play}</span><span class="eqs"><i></i><i></i><i></i></span></div>
+      <div class="ti">${o.cover === false ? '' : `<img loading="lazy" decoding="async" src="${esc(cover(t, 96))}" alt="" role="button" tabindex="0" data-act="play-row" aria-label="${esc(playLabel)}" style="cursor:pointer" title="Слушать">`}
         <div class="tt"><div class="t1"><span class="tn">${esc(t.title)}</span>${t.explicit ? '<span class="explicit">E</span>' : ''}</div>
         <div class="t2">${artistsLinks(t.artists)}</div></div></div>
-      ${noAlbum ? '' : `<div class="al">${t.release ? `<span class="lnk" data-act="nav" data-view="release" data-id="${esc(t.release.id)}">${esc(t.release.title)}</span>` : ''}</div>`}
+      ${noAlbum ? '' : `<div class="al">${t.release ? `<span class="lnk" role="link" tabindex="0" data-act="nav" data-view="release" data-id="${esc(t.release.id)}" aria-label="Открыть релиз: ${esc(t.release.title)}">${esc(t.release.title)}</span>` : ''}</div>`}
       <button class="icon-btn like-btn${liked ? ' liked' : ''}" data-act="like" data-type="track" data-id="${esc(t.id)}" title="Нравится">${icon(liked ? 'heartFill' : 'heart')}</button>
       <div class="du">${fmtTime(t.duration)}</div>
       <button class="icon-btn more-btn" data-act="track-menu" title="Ещё">${icon('more')}</button>
@@ -32,7 +33,10 @@
     const listId = registerList(tracks, source);
     Lists.get(listId).options = o;
     const head = o.head === false ? '' : `<div class="tracks-head${o.album === false ? ' no-album' : ''}" style="${o.album === false ? 'grid-template-columns:36px minmax(0,1fr) 40px 56px 40px' : ''}"><span style="text-align:center">#</span><span>Название</span>${o.album === false ? '' : '<span class="al">Альбом</span>'}<span></span><span style="text-align:right">${ICONS.clock ? icon('clock') : ''}</span><span></span></div>`;
-    return { listId, html: `${head}<div class="tracks${o.compact ? ' compact' : ''}" data-list-root="${listId}">${tracks.map((t, i) => trackRow(t, i, listId, o)).join('')}</div>` };
+    // Не создаём тысячи узлов лишь для того, чтобы виртуализация тут же удалила их.
+    // Небольшого стартового буфера достаточно для измерения строки и первого кадра.
+    const initialCount = tracks.length >= 36 ? Math.min(32, tracks.length) : tracks.length;
+    return { listId, html: `${head}<div class="tracks${o.compact ? ' compact' : ''}" data-list-root="${listId}">${tracks.slice(0, initialCount).map((t, i) => trackRow(t, i, listId, o)).join('')}</div>` };
   }
 
   /* Виртуализация длинных списков: в DOM только видимые строки и запас вокруг них. */
@@ -86,6 +90,11 @@
       }
       return;
     }
+    // При удалении сфокусированной строки браузер иначе сбрасывает фокус на body.
+    // Запоминаем действие, а после перерисовки переводим его на ближайшую видимую строку.
+    const active = document.activeElement;
+    const focusedRow = root.contains(active) ? active.closest('.tr') : null;
+    const focused = focusedRow ? { index: Number(focusedRow.dataset.idx), act: active.dataset.act || '', view: active.dataset.view || '', tag: active.tagName } : null;
     state.start = start;
     state.end = end;
     const selected = new Set([...root.querySelectorAll('.tr.sel')].map((row) => row.dataset.track));
@@ -127,6 +136,16 @@
     }
     root.dataset.virtualStart = String(start);
     root.dataset.virtualEnd = String(end);
+    if (focused && !root.contains(document.activeElement)) {
+      const firstVisible = Math.max(start, Math.ceil(visibleStart / step));
+      const lastVisible = Math.min(end - 1, Math.floor((visibleStart + state.viewH) / step));
+      const index = Math.max(firstVisible, Math.min(lastVisible, focused.index));
+      const row = root.querySelector(`.tr[data-idx="${index}"]`);
+      let target = null;
+      if (row && focused.act) target = [...row.querySelectorAll(`[data-act="${focused.act}"]`)].find((el) => el.tagName === focused.tag);
+      if (row && !target && focused.view) target = row.querySelector(`[data-view="${focused.view}"]`);
+      (target || row?.querySelector('.n'))?.focus({ preventScroll: true });
+    }
   }
   function virtualize(root = document) {
     const sc = $('#scroller');
@@ -144,6 +163,7 @@
       const total = element.dataset.virtualTotal == null ? list.tracks.length : Math.min(list.tracks.length, Number(element.dataset.virtualTotal) || 0);
       const current = [...virtualLists].find((state) => state.root === element);
       if (current) {
+        if (current.total !== total) current.start = current.end = -1;
         current.total = total;
         element.style.height = `${total * current.rowH + Math.max(0, total - 1) * (current.step - current.rowH)}px`;
         current.rootTop = null;
@@ -252,7 +272,7 @@
   function card(it) {
     const play = it.playable === false ? '' : `<button class="play-orb accent" data-act="play-entity" data-kind="${it.kind}" data-id="${esc(it.id)}" title="Слушать">${icon('play')}</button>`;
     const art = it.art || (it.image ? `<img loading="lazy" decoding="async" src="${esc(it.image)}" alt="">` : `<div class="tile-art">${icon(it.kind === 'artist' ? 'mic' : 'note')}</div>`);
-    return `<div class="card${it.round ? ' round' : ''}" data-act="open" data-kind="${it.kind}" data-id="${esc(it.id)}" ${it.extra || ''}>
+    return `<div class="card${it.round ? ' round' : ''}" role="button" tabindex="0" data-act="open" data-kind="${it.kind}" data-id="${esc(it.id)}" aria-label="Открыть: ${esc(it.title)}" ${it.extra || ''}>
       <div class="cover">${art}${play}</div>
       <div class="ct">${esc(it.title)}</div>
       ${it.sub ? `<div class="cs">${it.sub}</div>` : ''}
@@ -285,8 +305,8 @@
     return `<section class="section"${id ? ` id="${id}"` : ''}>
       <div class="section-head"><h2>${esc(title)}</h2>
         <div class="arrows">${more ? `<button class="more" ${more}>Все</button>` : ''}
-          <button class="icon-btn" data-act="shelf-scroll" data-dir="-1">${icon('chevronLeft')}</button>
-          <button class="icon-btn" data-act="shelf-scroll" data-dir="1">${icon('chevronRight')}</button></div>
+          <button class="icon-btn" data-act="shelf-scroll" data-dir="-1" aria-label="Прокрутить «${esc(title)}» влево" title="Назад">${icon('chevronLeft')}</button>
+          <button class="icon-btn" data-act="shelf-scroll" data-dir="1" aria-label="Прокрутить «${esc(title)}» вправо" title="Вперёд">${icon('chevronRight')}</button></div>
       </div>
       <div class="shelf">${inner}</div>
     </section>`;
@@ -297,7 +317,7 @@
     `<div class="hero"><div class="hero-cover skel"></div><div class="hero-info" style="flex:1"><div class="skel" style="height:14px;width:90px"></div><div class="skel" style="height:56px;width:60%;margin:12px 0"></div><div class="skel" style="height:14px;width:40%"></div></div></div>
      <div style="margin-top:30px">${Array.from({ length: 8 }, () => '<div class="skel" style="height:50px;margin:6px 0;border-radius:14px"></div>').join('')}</div>`;
   const errorBox = (e, retry = true) =>
-    `<div class="empty">${icon('note')}<div>${esc(e?.message || 'Что-то пошло не так')}</div>${retry ? '<button class="btn" data-act="reload-view">Повторить</button>' : ''}</div>`;
+    `<div class="empty" role="alert">${icon('note')}<div>${esc(e?.message || 'Что-то пошло не так')}</div>${retry ? '<button class="btn" data-act="reload-view">Повторить</button>' : ''}</div>`;
 
   // ---------- Главная ----------
   function greeting() {
@@ -359,17 +379,20 @@
 
   const wavePlaying = () => Player.source?.kind === 'wave' && Player.playing;
   const portalHtml = () =>
-    `<button class="wv-play${wavePlaying() ? ' playing' : ''}" data-act="wave-toggle" id="waveOrb" title="Музыкальная орбита — играть / пауза" aria-label="Музыкальная орбита — играть или пауза">${icon(wavePlaying() ? 'pause' : 'play')}</button>`;
+    `<button class="wv-play${wavePlaying() ? ' playing' : ''}" data-act="wave-toggle" id="waveOrb" title="Музыкальная орбита — играть / пауза" aria-label="Музыкальная орбита — играть или пауза">${icon(wavePlaying() ? 'pause' : 'play')}<span class="wv-play-label">${wavePlaying() ? 'Пауза' : 'Слушать'}</span></button>`;
 
-  /** В оконном режиме — чистая гравитационная спираль; 3D-миры остаются в погружении. */
+  /** В оконном режиме — спираль либо статичный «Лунный терминал»; 3D-миры остаются в погружении. */
   function attachCosmos(canvas, pointer) {
     if (!canvas) return;
     const hero = canvas.closest('.wv-hero, .home-wave');
-    const gravity = !document.body.classList.contains('design-classic');
-    hero?.classList.toggle('gravity-orbit', gravity);
+    const classic = document.body.classList.contains('design-classic');
+    const lunar = !classic && hero?.matches('.lunar-terminal, .lunar-terminal-home');
+    const gravity = !classic && !lunar;
+    const zeroGravity = Boolean(gravity && hero?.classList.contains('zero-gravity'));
+    hero?.classList.toggle('gravity-orbit', gravity && !zeroGravity);
     const handle = Viz.attach(canvas, {
-      style: gravity ? 'gravity' : 'waves',
-      idle: true,
+      style: lunar || zeroGravity ? 'none' : gravity ? 'gravity' : 'waves',
+      idle: !lunar && !zeroGravity,
       sensitivity: 1.05,
       liveIf: () => Player.source?.kind === 'wave',
       pointer,
@@ -380,25 +403,25 @@
         const r = play.getBoundingClientRect();
         return { x: r.left + r.width / 2 - c.left, y: r.top + r.height / 2 - c.top, r: r.width / 2 };
       },
-      fps: 60,
+      fps: lunar || zeroGravity ? 0 : 60,
       maxDpr: 1,
       onFrame: (V) => {
-        if (!hero) return;
+        if (!hero || lunar || zeroGravity) return;
         hero.style.setProperty('--beat', (wavePlaying() ? V.bass * 0.6 + V.beat * 0.6 : 0).toFixed(3));
         hero.style.setProperty('--energy', (wavePlaying() ? V.level : 0).toFixed(3));
       },
     });
     canvas._cosmos = handle;
-    canvas.dataset.scene = gravity ? 'gravity' : 'waves';
+    canvas.dataset.scene = lunar ? 'lunar-terminal' : zeroGravity ? 'zero-gravity' : gravity ? 'gravity' : 'waves';
     return handle;
   }
 
   function waveHero() {
     const w = App.settings.wave || {};
     const mood = MOODS.find((m) => m.id === (w.mood || 'any')) || MOODS[0];
-    return `<section class="wave-hero home-wave glass panel" aria-label="Персональный музыкальный эфир">
+    return `<section class="wave-hero home-wave glass panel${document.body.classList.contains('design-classic') ? '' : ' lunar-terminal-home'}" aria-label="Персональный музыкальный эфир">
       <canvas class="home-wave-cosmos" id="homeRing" aria-hidden="true"></canvas>
-      <div class="home-studio-topline"><span><i></i>NOVA · ПЕРСОНАЛЬНЫЙ ЭФИР</span><span>ОРБИТА / 01</span></div>
+      <div class="home-studio-topline"><span><i></i>ZVUK · ПЕРСОНАЛЬНЫЙ ЭФИР</span><span>ОРБИТА / 01</span></div>
       <div class="wave-text">
         <div class="home-wave-kicker">ВАША МУЗЫКАЛЬНАЯ СРЕДА</div>
         <h2>Ваша музыка.<br><em>Ваша орбита.</em></h2>
@@ -419,10 +442,14 @@
     if (Player.source?.kind === 'wave' && t) {
       const liked = App.likes.track.has(String(t.id));
       const focused = document.body.classList.contains('wave-focus');
-      return `<div class="wv-now"><img src="${esc(cover(t, focused ? 600 : 160))}" alt="">
+      const large = focused || document.body.classList.contains('theme-orbit');
+      return `<div class="wv-now"><img src="${esc(cover(t, large ? 600 : 160))}" alt="">
         <div class="nt"><div><b>${esc(t.title)}</b></div><div class="a">${artistsLinks(t.artists)}</div></div>
         <button class="icon-btn like-btn${liked ? ' liked' : ''}" data-act="like" data-type="track" data-id="${esc(t.id)}" title="Нравится">${icon(liked ? 'heartFill' : 'heart')}</button>
         <button class="icon-btn" data-act="next" title="Дальше">${icon('next')}</button></div>`;
+    }
+    if (document.body.classList.contains('theme-orbit')) {
+      return `<div class="wv-now"><div class="wv-empty-art">${icon('note')}</div><div class="nt"><div><b>Персональный эфир</b></div><div class="a">Нажмите Play — поток подберёт музыку</div></div></div>`;
     }
     return `<div class="wv-hint">${icon('sparkle')}Запустите орбиту — поток подстроится под ваш вкус и настроение</div>`;
   }
@@ -519,7 +546,7 @@
     }
     const upd = d.top?.updated ? new Date(d.top.updated) : null;
     const updText = upd && !isNaN(upd) ? `обновлён ${upd.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}` : '';
-    const podium = top.slice(0, 3).map((t, i) => `<div class="tp-card p${i + 1}" data-act="play-row" data-list="${tl.listId}" data-idx="${i}" title="${esc(t.title)} — ${esc(artistsText(t.artists))}">
+    const podium = top.slice(0, 3).map((t, i) => `<div class="tp-card p${i + 1}" role="button" tabindex="0" data-act="play-row" data-list="${tl.listId}" data-idx="${i}" aria-label="Слушать: ${esc(t.title)} — ${esc(artistsText(t.artists))}" title="${esc(t.title)} — ${esc(artistsText(t.artists))}">
         <img src="${esc(cover(t, 300))}" alt="" draggable="false"><span class="tp-place">${i + 1}</span></div>`).join('');
     view.innerHTML = `<h1 class="page-title">Популярное</h1>
       ${top.length ? `<div class="top-hero glass">
@@ -562,19 +589,21 @@
       sad: 'Тихие эмоции и атмосфера',
     };
     const selectedWorld = OrbitWorlds.get(w.world);
+    const zeroGravity = !document.body.classList.contains('design-classic');
     const pills = (key, list, cur) =>
       `<div class="opt-pills">${list.map((o) => `<button class="opt-pill${(cur || 'any') === o.id ? ' on' : ''}" style="--m1:${mood.c[0]};--m2:${mood.c[1]}" data-act="wave-set" data-key="${key}" data-val="${o.id}" aria-pressed="${(cur || 'any') === o.id}"><span class="opt-icon">${icon(o.icon)}</span><span class="opt-copy"><b>${o.label}</b><small>${o.hint}</small></span><span class="opt-check" aria-hidden="true">${icon('check')}</span></button>`).join('')}</div>`;
     view.innerHTML = `
-      <section class="wv-hero orbit-observatory glass panel" style="--mood-a:${mood.c[0]};--mood-b:${mood.c[1]}">
+      <section class="wv-hero orbit-observatory glass panel${zeroGravity ? ' lunar-terminal' : ''}" style="--mood-a:${mood.c[0]};--mood-b:${mood.c[1]}">
         <button class="wv-focus-btn" id="waveFocusBtn" data-act="wave-focus" title="Режим погружения (Esc — выход)">${icon('fullscreen')}<span>Погрузиться</span></button>
         <canvas class="wv-cosmos" id="waveCosmos" aria-hidden="true"></canvas>
         <div class="wv-ring-seek" id="waveRingSeek" role="slider" tabindex="-1" aria-label="Позиция трека на кольце" aria-valuemin="0" aria-valuenow="0" aria-disabled="true" title="Нажмите на кольцо для перемотки"></div>
         <div class="wv-vignette" aria-hidden="true"></div>
-        <div class="wv-coordinates" aria-hidden="true"><span>NOVA / ЭФИР</span><i></i><span>ЖИВОЙ МУЗЫКАЛЬНЫЙ ПОТОК</span></div>
+        <div class="wv-coordinates" aria-hidden="true"><span>ZVUK / ЭФИР</span><i></i><span>ЖИВОЙ МУЗЫКАЛЬНЫЙ ПОТОК</span></div>
         <div class="wv-copy">
           <div class="wv-kicker"><span class="wv-live-dot"></span>Настраивается под ваш вкус</div>
-          <h1 class="wv-title">Музыкальная <span>орбита</span></h1>
+          <h1 class="wv-title">${zeroGravity ? '<span class="lunar-title-white">Музыкальная</span> <span class="lunar-title-accent">орбита</span>' : 'Музыкальная <span>орбита</span>'}</h1>
           <p class="wv-sub" id="waveSummary">${esc(waveSummary())}</p>
+          ${zeroGravity ? '<p class="lunar-tagline">Ваш персональный поток — под вкус, настроение и момент.</p>' : ''}
           <div class="wv-mood-note" id="waveMoodNote">${icon(mood.icon)}<span>${w.world && selectedWorld.id !== 'any' ? esc(selectedWorld.description) : moodNotes[mood.id]}</span></div>
           <div class="wv-focus-transport">
             <div class="wv-focus-play-slot" id="wavePlaySlot"></div>
@@ -586,14 +615,15 @@
             <span id="waveVolVal">${Math.round((Player.muted ? 0 : Player.volume) * 100)}%</span>
           </div>
           <div class="wv-focus-seek"><span id="waveSeekCur">${fmtTime(Player.audio.currentTime || 0)}</span><div class="slider seek" id="waveSeek" title="Позиция трека"><div class="buf"></div><div class="fill"></div><div class="thumb"></div></div><span id="waveSeekDur">${fmtTime(Player.audio.duration || 0)}</span></div>
-          <div id="wvNowSlot">${waveNowHtml()}</div>
+          ${zeroGravity ? `<div class="lunar-dock"><div class="lunar-terminal-play">${portalHtml()}</div><div id="wvNowSlot">${waveNowHtml()}</div></div>` : `<div id="wvNowSlot">${waveNowHtml()}</div>`}
           <div class="wv-world-guide">${icon('sparkle')}<span><b id="waveWorldName">${esc(selectedWorld.name)}</b><small id="waveWorldHint">В погружении доступны отдельные музыкальные миры</small></span><kbd>0–6</kbd></div>
         </div>
         <div class="wv-portal">
           <div class="wv-orbital-map" aria-hidden="true"><div class="wv-map-label"><span>ОРБИТАЛЬНАЯ КАРТА</span><i>LIVE</i></div><i class="wv-orbit-line l1"></i><i class="wv-orbit-line l2"></i><i class="wv-orbit-line l3"></i><i class="wv-orbit-moon m1"></i><i class="wv-orbit-moon m2"></i><i class="wv-orbit-moon m3"></i><span class="wv-orbit-coordinate c1">01 / ВКУС</span><span class="wv-orbit-coordinate c2">02 / НАСТРОЕНИЕ</span><span class="wv-orbit-coordinate c3">03 / ОТКРЫТИЯ</span></div>
-          ${portalHtml()}
+          ${zeroGravity ? '' : portalHtml()}
           <div class="wv-instrument-action"><span>ЦЕНТР ОРБИТЫ</span><small>Старт / пауза персонального потока</small></div>
         </div>
+        ${zeroGravity ? `<div class="lunar-orbit-caption" aria-hidden="true"><span>ОРБИТА 01 / ${esc(w.world && selectedWorld.id !== 'any' ? selectedWorld.name : (w.genres || []).length ? GENRES.filter((g) => w.genres.includes(g[0])).map((g) => g[1]).join(' · ') : mood.label)}</span><span>СИГНАЛ СТАБИЛЕН</span></div>` : ''}
         <div class="wv-focus-footer"><div class="wv-portal-label"><span></span>Орбитальная карта<span></span></div><div class="wv-portal-sub">Музыка формирует пространство вокруг вас</div><div class="wv-orbit-time" aria-hidden="true"><span data-ring-current>0:00</span><i></i><span data-ring-duration>0:00</span></div></div>
       </section>
       <section class="wv-console glass">
@@ -623,7 +653,7 @@
     Views._bindWaveSeek?.();
     if (calm && cosmos) requestAnimationFrame(() => requestAnimationFrame(() => cosmos.stop()));
     const hero = view.querySelector('.wv-hero');
-    if (!calm) {
+    if (!calm && !zeroGravity) {
       let px = 0;
       let py = 0;
       let raf = 0;
@@ -686,7 +716,8 @@
     $$('[data-act="wave-genre"]').forEach((b) => b.dataset.val !== '__clear' && b.setAttribute('aria-pressed', String((w.genres || []).includes(b.dataset.val))));
   };
   Views._waveNow = (view = document.getElementById('view')) => {
-    const slot = view.querySelector('#wvNowSlot');
+    const root = document.body.classList.contains('wave-focus') ? document : view;
+    const slot = root.querySelector('#wvNowSlot');
     if (slot) slot.innerHTML = waveNowHtml();
     const el = view.querySelector('#waveNow');
     if (!el) return;
@@ -704,7 +735,7 @@
   // ---------- Орбитальный пульс: ритм-игра на текущем аудиопотоке ----------
   Views.pulse = async (view) => {
     view.classList.add('full', 'pulse-view');
-    view.innerHTML = '<div class="pulse-loading"><span></span><b>Нова синхронизирует сектор с музыкой…</b></div>';
+    view.innerHTML = '<div class="pulse-loading"><span></span><b>Синхронизируем музыкальный сектор…</b></div>';
     const { mountPulse } = await import('./pulse.js');
     if (!view.isConnected || view.dataset.page !== 'pulse' || App.route?.view !== 'pulse') return;
     Views._pulse = mountPulse(view);
@@ -750,14 +781,14 @@
     const topHtml = (() => {
       const it = top.item;
       if (top.kind === 'artist')
-        return `<div class="top-card glass round" data-act="open" data-kind="artist" data-id="${esc(it.id)}"><img src="${esc(img(it.image?.src, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">Исполнитель</span></div></div>
-          <button class="play-orb accent xl" data-act="play-entity" data-kind="artist" data-id="${esc(it.id)}">${icon('play')}</button></div>`;
+        return `<div class="top-card glass round" role="button" tabindex="0" data-act="open" data-kind="artist" data-id="${esc(it.id)}" aria-label="Открыть исполнителя: ${esc(it.title)}"><img src="${esc(img(it.image?.src, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">Исполнитель</span></div></div>
+          <button class="play-orb accent xl" data-act="play-entity" data-kind="artist" data-id="${esc(it.id)}" aria-label="Слушать: ${esc(it.title)}" title="Слушать">${icon('play')}</button></div>`;
       if (top.kind === 'release')
-        return `<div class="top-card glass" data-act="open" data-kind="release" data-id="${esc(it.id)}"><img src="${esc(cover(it, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">${releaseType(it.type)}</span>${esc(artistsText(it.artists))}</div></div>
-          <button class="play-orb accent xl" data-act="play-entity" data-kind="release" data-id="${esc(it.id)}">${icon('play')}</button></div>`;
+        return `<div class="top-card glass" role="button" tabindex="0" data-act="open" data-kind="release" data-id="${esc(it.id)}" aria-label="Открыть релиз: ${esc(it.title)}"><img src="${esc(cover(it, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">${releaseType(it.type)}</span>${esc(artistsText(it.artists))}</div></div>
+          <button class="play-orb accent xl" data-act="play-entity" data-kind="release" data-id="${esc(it.id)}" aria-label="Слушать: ${esc(it.title)}" title="Слушать">${icon('play')}</button></div>`;
       const listId = registerList([it], { kind: 'list', title: it.title });
-      return `<div class="top-card glass" data-list="${listId}" data-idx="0" data-act="play-row"><img src="${esc(cover(it, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">Трек</span>${artistsLinks(it.artists)}</div></div>
-        <button class="play-orb accent xl" data-act="play-row">${icon('play')}</button></div>`;
+      return `<div class="top-card glass" role="button" tabindex="0" data-list="${listId}" data-idx="0" data-act="play-row" aria-label="Слушать: ${esc(it.title)} — ${esc(artistsText(it.artists))}"><img src="${esc(cover(it, 240))}" alt=""><div><div class="tt">${esc(it.title)}</div><div class="ts"><span class="pill">Трек</span>${artistsLinks(it.artists)}</div></div>
+        <button class="play-orb accent xl" data-act="play-row" aria-label="Слушать: ${esc(it.title)}" title="Слушать">${icon('play')}</button></div>`;
     })();
     const tl = trackList(r.tracks.slice(0, 30), { kind: 'list', title: `Поиск: ${q}` }, { head: false, compact: true });
     view.innerHTML = `<h1 class="page-title">«${esc(q)}»</h1>
@@ -898,7 +929,7 @@
           ${r.genres?.length ? `<div class="desc">${esc(r.genres.map((g) => g.name).join(', '))}</div>` : ''}</div>
       </div>
       <div class="actions">
-        <button class="play-orb accent xl" data-act="play-list-all" data-list="${tl.listId}">${icon('play')}</button>
+        <button class="play-orb accent xl" data-act="play-list-all" title="Слушать" data-list="${tl.listId}">${icon('play')}</button>
         <button class="icon-btn" data-act="shuffle-list" data-list="${tl.listId}" title="Перемешать">${icon('shuffle')}</button>
         <button class="icon-btn like-btn${liked ? ' liked' : ''}" data-act="like" data-type="release" data-id="${esc(r.id)}" title="В коллекцию">${icon(liked ? 'heartFill' : 'heart')}</button>
         <button class="icon-btn" data-act="radio" data-type="RELEASE" data-id="${esc(r.id)}" data-title="${esc(r.title)}" title="Радио по альбому">${icon('radio')}</button>
@@ -936,7 +967,7 @@
           <div class="meta" style="margin-top:8px">${tracksWord(p.tracks.length)}${total ? ', ' + fmtTotal(total) : ''}</div></div>
       </div>
       <div class="actions">
-        <button class="play-orb accent xl" data-act="play-list-all" data-list="${tl.listId}" ${p.tracks.length ? '' : 'disabled'}>${icon('play')}</button>
+        <button class="play-orb accent xl" data-act="play-list-all" title="Слушать" data-list="${tl.listId}" ${p.tracks.length ? '' : 'disabled'}>${icon('play')}</button>
         <button class="icon-btn" data-act="shuffle-list" data-list="${tl.listId}" title="Перемешать">${icon('shuffle')}</button>
         ${own ? '' : `<button class="icon-btn like-btn${liked ? ' liked' : ''}" data-act="like" data-type="playlist" data-id="${esc(p.id)}" title="В коллекцию">${icon(liked ? 'heartFill' : 'heart')}</button>`}
         <button class="icon-btn" data-act="entity-menu" data-kind="playlist" data-id="${esc(p.id)}" title="Ещё">${icon('more')}</button>
@@ -951,7 +982,7 @@
         <div class="hero-info"><div class="kind">Личное созвездие</div><h1>Любимые треки</h1><p class="liked-intro">Всё, к чему хочется возвращаться,<br>собрано в одной системе.</p><div class="meta" id="likedMeta">Загрузка…</div></div>
       </div>
       <div class="actions liked-actions">
-        <button class="play-orb accent xl" data-act="play-list-all" id="likedPlay">${icon('play')}</button>
+        <button class="play-orb accent xl" data-act="play-list-all" title="Слушать" id="likedPlay">${icon('play')}</button>
         <button class="icon-btn" data-act="shuffle-list" id="likedShuffle" title="Перемешать">${icon('shuffle')}</button>
         <label class="liked-search">${icon('search')}<input class="input" id="likedFilter" placeholder="Найти в созвездии" aria-label="Найти в любимых треках" /></label>
       </div>
@@ -1021,9 +1052,13 @@
       if (!root.isConnected) return;
       const start = tracks.length;
       tracks.push(...part);
-      root.insertAdjacentHTML('beforeend', part.map((t, k) => trackRow(t, start + k, listId)).join(''));
+      // После включения виртуализации новые строки создаются только для видимого диапазона.
+      if (!root.dataset.virtualized) root.insertAdjacentHTML('beforeend', part.map((t, k) => trackRow(t, start + k, listId)).join(''));
       if (normalize(filter.value)) applyFilter();
-      else list.tracks = tracks;
+      else {
+        list.tracks = tracks;
+        virtualize(listEl);
+      }
     }
   };
 
@@ -1122,8 +1157,12 @@
 
   // ---------- Эквалайзер ----------
   const fmtDb = (v) => (v > 0 ? '+' : '') + (Math.round(v * 10) / 10).toFixed(Math.abs(v) % 1 ? 1 : 0);
-  const eqSlider = (band, label) => `<div class="vs${band === 'pre' ? ' pre' : ''}" data-band="${band}">
+  const eqSlider = (band, label) => {
+    const current = band === 'pre' ? AudioFX.eq.preamp : AudioFX.eq.bands[+band];
+    const name = band === 'pre' ? 'Общий уровень' : `Полоса ${label}`;
+    return `<div class="vs${band === 'pre' ? ' pre' : ''}" role="slider" tabindex="0" aria-label="${name}" aria-valuemin="-12" aria-valuemax="${band === 'pre' ? 6 : 12}" aria-valuenow="${current}" aria-valuetext="${fmtDb(current)} дБ" data-band="${band}">
         <div class="val"></div><div class="track"><div class="fill"></div><div class="knob"></div></div><div class="lbl">${label}</div></div>`;
+  };
   /** Положение вертикальных ползунков (.vs[data-band]) по текущим настройкам. */
   function paintEqSliders(root, unit = ' дБ') {
     const e = AudioFX.eq;
@@ -1131,6 +1170,9 @@
       const b = el.dataset.band;
       const v = b === 'pre' ? e.preamp : e.bands[+b];
       const top = ((12 - v) / 24) * 100;
+      el.setAttribute('aria-valuenow', String(v));
+      el.setAttribute('aria-valuetext', fmtDb(v) + unit);
+      el.setAttribute('aria-disabled', String(Boolean(e.locked)));
       el.querySelector('.val').textContent = fmtDb(v) + unit;
       el.querySelector('.knob').style.top = top + '%';
       const fill = el.querySelector('.fill');
@@ -1178,6 +1220,23 @@
         setVal(band, cur + (e.deltaY < 0 ? 0.5 : -0.5));
         sync();
       });
+      el.addEventListener('keydown', (e) => {
+        if (AudioFX.eq.locked) return;
+        const current = band === 'pre' ? AudioFX.eq.preamp : AudioFX.eq.bands[+band];
+        let next = null;
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = current + 0.5;
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = current - 0.5;
+        else if (e.key === 'PageUp') next = current + 2;
+        else if (e.key === 'PageDown') next = current - 2;
+        else if (e.key === 'Home') next = -12;
+        else if (e.key === 'End') next = band === 'pre' ? 6 : 12;
+        else if (e.key === '0') next = 0;
+        if (next == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setVal(band, next);
+        sync();
+      });
     });
   }
   /** Кнопки пресетов (активный подсвечен, «Свой» — если ползунки двигали вручную). */
@@ -1223,7 +1282,7 @@
     const eq = AudioFX.eq;
     const slider = eqSlider;
     view.innerHTML = `<div class="eq-head"><h1 class="page-title">Эквалайзер</h1>
-        <div class="ctrl"><button class="icon-btn eq-lock${eq.locked ? ' on' : ''}" id="eqLock" type="button" title="${eq.locked ? 'Разблокировать настройки' : 'Заблокировать настройки'}" aria-label="Блокировка настроек эквалайзера" aria-pressed="${Boolean(eq.locked)}">${icon(eq.locked ? 'lock' : 'unlock')}</button>${AudioFX.ready ? '' : '<span class="muted small">Web Audio недоступен</span>'}<span>Включён</span><button class="switch${eq.enabled ? ' on' : ''}" id="eqSwitch"></button></div></div>
+        <div class="ctrl"><button class="icon-btn eq-lock${eq.locked ? ' on' : ''}" id="eqLock" type="button" title="${eq.locked ? 'Разблокировать настройки' : 'Заблокировать настройки'}" aria-label="Блокировка настроек эквалайзера" aria-pressed="${Boolean(eq.locked)}">${icon(eq.locked ? 'lock' : 'unlock')}</button>${AudioFX.ready ? '' : '<span class="muted small">Web Audio недоступен</span>'}<span>Включён</span><button class="switch${eq.enabled ? ' on' : ''}" id="eqSwitch" role="switch" aria-label="Включить эквалайзер" aria-checked="${Boolean(eq.enabled)}"></button></div></div>
       <div class="eq-panel glass${eq.enabled ? '' : ' off'}${eq.locked ? ' locked' : ''}" id="eqPanel">
         <div class="eq-grid">
           ${slider('pre', 'Уровень')}
@@ -1234,7 +1293,7 @@
       <div class="eq-presets" id="eqPresets"></div>
       <div class="eq-manage" id="eqManage"></div>
       <div class="eq-options">
-        <div class="opt"><button class="switch${eq.compressor ? ' on' : ''}" id="eqComp"></button>Компрессор — выравнивает громкость тихих и громких мест</div>
+        <div class="opt"><button class="switch${eq.compressor ? ' on' : ''}" id="eqComp" role="switch" aria-label="Компрессор" aria-checked="${Boolean(eq.compressor)}"></button>Компрессор — выравнивает громкость тихих и громких мест</div>
         <button class="btn" id="eqReset">${icon('refresh')}Сбросить</button>
       </div>
       <p class="eq-note">Тяните ползунки вверх и вниз · двойной щелчок возвращает 0 дБ · колёсико мыши — точная подстройка. Настройки применяются ко всей музыке сразу.</p>
@@ -1247,7 +1306,9 @@
       panel.classList.toggle('locked', Boolean(e.locked));
       panel.setAttribute('aria-disabled', String(Boolean(e.locked)));
       view.querySelector('#eqSwitch').classList.toggle('on', e.enabled);
+      view.querySelector('#eqSwitch').setAttribute('aria-checked', String(e.enabled));
       view.querySelector('#eqComp').classList.toggle('on', e.compressor);
+      view.querySelector('#eqComp').setAttribute('aria-checked', String(e.compressor));
       const lock = view.querySelector('#eqLock');
       lock.classList.toggle('on', Boolean(e.locked));
       lock.setAttribute('aria-pressed', String(Boolean(e.locked)));
@@ -1345,11 +1406,21 @@
   };
 
   // ---------- Настройки ----------
+  const RANGE_LABELS = {
+    seekHeight: 'Толщина полосы времени', bgBlur: 'Размытие обоев', bgDim: 'Затемнение фона',
+    glass: 'Плотность стекла', glassBlur: 'Размытие стекла', radius: 'Скругление углов', scale: 'Масштаб интерфейса',
+  };
+  const SWITCH_LABELS = {
+    seekBeat: 'Пульс в такт музыке', blobs: 'Цветные пятна', compact: 'Компактная боковая панель',
+    miniViz: 'Мини-визуализатор в плеере', reduceMotion: 'Меньше анимаций',
+  };
   function updateRangeFill(r) {
     const p = ((parseFloat(r.value) - parseFloat(r.min)) / (parseFloat(r.max) - parseFloat(r.min))) * 100;
     r.style.setProperty('--p', p.toFixed(1) + '%');
+    const text = fmtSet(parseFloat(r.value), r.dataset.fmt);
+    r.setAttribute('aria-valuetext', text);
     const lbl = r.parentElement.querySelector('.range-val');
-    if (lbl) lbl.textContent = fmtSet(parseFloat(r.value), r.dataset.fmt);
+    if (lbl) lbl.textContent = text;
   }
   window.updateRangeFill = updateRangeFill;
   function fmtSet(v, f) {
@@ -1373,8 +1444,8 @@
     const av = App.avatarUrl(160);
     const seg = (key, list, cur) => `<div class="seg">${list.map(([id, label]) => `<button class="${cur === id ? 'on' : ''}" data-cseg="${key}" data-val="${id}">${label}</button>`).join('')}</div>`;
     const range = (key, min, max, step, fmt) =>
-      `<div class="ctrl"><input type="range" class="range" data-cset="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-fmt="${fmt}"><span class="range-val"></span></div>`;
-    const sw = (key, on) => `<button class="switch${on ? ' on' : ''}" data-cswitch="${key}"></button>`;
+      `<div class="ctrl"><input type="range" class="range" data-cset="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-fmt="${fmt}" aria-label="${RANGE_LABELS[key] || key}"><span class="range-val"></span></div>`;
+    const sw = (key, on) => `<button class="switch${on ? ' on' : ''}" role="switch" data-cswitch="${key}" aria-checked="${Boolean(on)}" aria-label="${SWITCH_LABELS[key] || key}"></button>`;
     const row = (label, sub, ctrl) => `<div class="row"><div class="lbl">${label}${sub ? `<div class="s">${sub}</div>` : ''}</div>${ctrl}</div>`;
     const mediaBlock = (key, kind) => {
       const url = Custom.media[key];
@@ -1393,7 +1464,7 @@
           <div class="account">
             <div class="ava" data-cmedia="avatar" data-kind="image" title="Сменить аватар">${av ? `<img src="${esc(av)}" alt="">` : esc(name[0] || 'Z')}</div>
             <div style="min-width:0">
-              <input class="input name-input" id="nameInput" maxlength="40" placeholder="${esc(p.name || 'Ваше имя')}" value="${esc(App.settings.profileLocal.name || '')}" />
+              <input class="input name-input" id="nameInput" maxlength="40" placeholder="${esc(p.name || 'Ваше имя')}" value="${esc(App.settings.profileLocal.name || '')}" aria-label="Имя профиля в приложении" />
               <div class="muted small" style="margin-top:6px">Zvuk ID ${esc(p.id || '—')}</div><div id="subInfo"></div>
             </div>
             <div style="margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end">
@@ -1412,16 +1483,16 @@
             <button class="${q === 'mid' ? 'on' : ''}" data-act="quality" data-q="mid">128 кбит/с</button></div>`)}
           ${row('Эквалайзер', AudioFX.eq.enabled ? `Включён · ${esc(AudioFX.presetName())}` : 'Выключен', `<button class="btn small" data-act="nav" data-view="equalizer">${icon('eq')}Открыть</button>`)}
           ${row('Визуализатор', 'Мягкая анимация под ритм, фон — обложка, своя картинка, видео или официальный клип. Есть и в полноэкранном плеере.', `<button class="btn small" data-act="nav" data-view="visualizer">${icon('viz')}Открыть</button>`)}
-          ${row('Тексты из LRCLIB', 'Если в Zvuk у песни нет текста или он без привязки ко времени, приложение найдёт синхронизированный текст в открытой базе LRCLIB. Туда уходят только исполнитель, название и длительность трека.', `<button class="switch${App.settings.lyrics?.external !== false ? ' on' : ''}" data-act="lyrics-ext"></button>`)}
+          ${row('Тексты из LRCLIB', 'Если в Zvuk у песни нет текста или он без привязки ко времени, приложение найдёт синхронизированный текст в открытой базе LRCLIB. Туда уходят только исполнитель, название и длительность трека.', `<button class="switch${App.settings.lyrics?.external !== false ? ' on' : ''}" role="switch" data-act="lyrics-ext" aria-label="Тексты из LRCLIB" aria-checked="${App.settings.lyrics?.external !== false}"></button>`)}
         </div>
 
         <div class="set-title">Клипы с YouTube</div>
         <div class="set-card glass" id="ytCard"><div class="muted small">Загрузка…</div></div>
         ${window.ZG_MOBILE ? '' : `<div class="set-card glass" id="clipPrefs">
           <h3>Синхронизация и читаемость</h3>
-          ${row('В начало после синхронизации', 'После удачного замера запускать трек сначала. Выключите, чтобы сохранять текущую позицию.', `<button class="switch${Clip.pref('clipRestart') ? ' on' : ''}" data-vpref="clipRestart" aria-label="В начало после синхронизации" aria-pressed="${Clip.pref('clipRestart')}"></button>`)}
-          ${row('Оставлять клип на экране при паузе', 'Останавливать видео вместе с треком и сохранять текущий кадр на экране. Выключено — прежний режим: клип скрывается на паузе.', `<button class="switch${Clip.pref('clipKeepPaused') ? ' on' : ''}" data-vpref="clipKeepPaused" aria-label="Оставлять клип на экране при паузе" aria-pressed="${Clip.pref('clipKeepPaused')}"></button>`)}
-          ${row('Контрастный контур текста', 'Цельный цвет букв и аккуратная обводка подстраиваются под фон только при потере читаемости. Сглаживание защищает от мерцания на быстрых кадрах.', `<button class="switch${Clip.pref('inkEnabled') ? ' on' : ''}" data-vpref="inkEnabled" aria-label="Контрастный контур текста" aria-pressed="${Clip.pref('inkEnabled')}"></button>`)}
+          ${row('В начало после синхронизации', 'После удачного замера запускать трек сначала. Выключите, чтобы сохранять текущую позицию.', `<button class="switch${Clip.pref('clipRestart') ? ' on' : ''}" role="switch" data-vpref="clipRestart" aria-label="В начало после синхронизации" aria-checked="${Clip.pref('clipRestart')}"></button>`)}
+          ${row('Оставлять клип на экране при паузе', 'Останавливать видео вместе с треком и сохранять текущий кадр на экране. Выключено — прежний режим: клип скрывается на паузе.', `<button class="switch${Clip.pref('clipKeepPaused') ? ' on' : ''}" role="switch" data-vpref="clipKeepPaused" aria-label="Оставлять клип на экране при паузе" aria-checked="${Clip.pref('clipKeepPaused')}"></button>`)}
+          ${row('Контрастный контур текста', 'Цельный цвет букв и аккуратная обводка подстраиваются под фон только при потере читаемости. Сглаживание защищает от мерцания на быстрых кадрах.', `<button class="switch${Clip.pref('inkEnabled') ? ' on' : ''}" role="switch" data-vpref="inkEnabled" aria-label="Контрастный контур текста" aria-checked="${Clip.pref('inkEnabled')}"></button>`)}
         </div>`}
 
         <div class="set-title">Производительность</div>
@@ -1433,7 +1504,7 @@
         <div class="set-card glass">
           <div class="design-tiles">
             <button class="design-tile${s.design === 'orbit' ? ' on' : ''}" data-cseg="design" data-val="orbit">
-              <div class="pv orbit"><i></i><i></i><i></i></div><b>Орбитальная</b><span>Матовая музыкальная среда, мягкий свет и Нова рядом</span></button>
+              <div class="pv orbit"><i></i><i></i><i></i></div><b>Орбитальная</b><span>Матовая музыкальная среда и мягкий свет</span></button>
             <button class="design-tile${s.design === 'glass' ? ' on' : ''}" data-cseg="design" data-val="glass">
               <div class="pv glassy"><i></i><i></i><i></i></div><b>Жидкое стекло</b><span>Полупрозрачные панели, размытие и блики</span></button>
             <button class="design-tile${s.design === 'classic' ? ' on' : ''}" data-cseg="design" data-val="classic">
@@ -1479,7 +1550,7 @@
           ${row('Размытие стекла', '', range('glassBlur', 0, 60, 1, 'px'))}
           ${row('Скругление углов', '', range('radius', 4, 40, 1, 'px'))}
           ${row('Масштаб интерфейса', '', range('scale', 0.8, 1.25, 0.05, 'x'))}
-          ${row('Эффект преломления «жидкого стекла»', 'Искажает фон за плеером. Отключите, если интерфейс подтормаживает.', `<button class="switch${App.settings.liquidGlass ? ' on' : ''}" data-act="toggle-liquid"></button>`)}
+          ${row('Эффект преломления «жидкого стекла»', 'Искажает фон за плеером. Отключите, если интерфейс подтормаживает.', `<button class="switch${App.settings.liquidGlass ? ' on' : ''}" role="switch" data-act="toggle-liquid" aria-label="Эффект преломления жидкого стекла" aria-checked="${Boolean(App.settings.liquidGlass)}"></button>`)}
         </div>
 
         <div class="set-title">Интерфейс</div>
@@ -1508,7 +1579,7 @@
         </div>
         <div class="set-card glass" id="aboutCard">
           <h3>О программе</h3>
-          <div class="row"><div class="lbl">Zvuk Glass <span class="ver-pill" id="appVer"></span><div class="s" id="updLine">&nbsp;</div></div><div class="ctrl" id="updCtrl"></div></div>
+          <div class="row"><div class="lbl">Zvuk Glass <span class="ver-pill" id="appVer"></span><div class="s" id="updLine" role="status" aria-atomic="true">&nbsp;</div></div><div class="ctrl" id="updCtrl"></div></div>
           <div class="muted small" style="margin-top:4px">Неофициальный клиент. Использует внутренний API zvuk.com, поэтому после обновлений сервиса что-то может перестать работать. Новые версии приходят сами через GitHub.</div>
         </div>
       </div>`;
@@ -1554,8 +1625,10 @@
     // ---------- Клипы с YouTube: ключ API ----------
     const ytCard = view.querySelector('#ytCard');
     const renderYt = async () => {
+      ytCard.setAttribute('aria-busy', 'true');
       const st = await window.zvuk.yt.state();
       if (!ytCard.isConnected) return;
+      ytCard.setAttribute('aria-busy', 'false');
       ytCard.innerHTML = `<h3>Официальные клипы на фоне визуализатора</h3>
         <div class="muted small" style="margin-top:4px">В визуализаторе выберите фон «Клип» — приложение найдёт официальный клип трека на YouTube и покажет его без звука, в такт музыке.</div>
         ${st.hasKey
@@ -1566,7 +1639,7 @@
               <li><span class="num">2</span><div class="st"><b>Создайте ключ API</b><span>«Учётные данные» → «Создать» → «Ключ API»</span></div><button class="btn small" data-yt="open" data-url="https://console.cloud.google.com/apis/credentials">Открыть</button></li>
               <li><span class="num">3</span><div class="st"><b>Вставьте ключ ниже</b><span>хватает примерно на 100 новых поисков в день, найденное запоминается</span></div></li>
             </ol>
-            <form class="token-form" id="ytForm" style="margin-top:12px"><input class="input" id="ytKey" type="password" placeholder="Ключ YouTube Data API" autocomplete="off" spellcheck="false"><button class="btn primary" type="submit">Сохранить</button></form>
+            <form class="token-form" id="ytForm" style="margin-top:12px"><input class="input" id="ytKey" type="password" placeholder="Ключ YouTube Data API" aria-label="Ключ YouTube Data API" autocomplete="off" spellcheck="false"><button class="btn primary" type="submit">Сохранить</button></form>
             <div class="muted small" style="margin-top:8px">Без ключа клип тоже можно показать: в визуализаторе нажмите «Ссылка» и вставьте адрес ролика.</div>`}`;
       const form = ytCard.querySelector('#ytForm');
       if (form)
@@ -1599,7 +1672,8 @@
       const syncPrefs = () => clipPrefs.querySelectorAll('[data-vpref]').forEach((b) => {
         const on = Clip.pref(b.dataset.vpref);
         b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', String(on));
+        b.setAttribute('role', 'switch');
+        b.setAttribute('aria-checked', String(on));
       });
       clipPrefs.addEventListener('click', (e) => {
         const b = e.target.closest('[data-vpref]');
@@ -1674,6 +1748,7 @@
         const v = !Custom.s[d.cswitch];
         Custom.set({ [d.cswitch]: v });
         t.classList.toggle('on', v);
+        t.setAttribute('aria-checked', String(v));
       } else if (d.swatch) {
         Custom.set({ accent: d.swatch, accentMode: 'fixed' });
         view.querySelectorAll('.swatch').forEach((x) => x.classList.toggle('on', x === t));

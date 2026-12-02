@@ -1,0 +1,124 @@
+/* Адаптивность сцены визуализатора и мини-эквалайзера. */
+
+/* Абсолютная панель ограничивается контейнером, а не только высотой окна. */
+@media (min-width: 1101px) {
+  body .vz-stage .vz-panel.vz-controls { max-height: calc(100% - 78px); }
+  body .np .vz-panel.vz-controls { max-height: calc(100% - 126px); }
+}
+
+/* Мини-эквалайзер центрируется по viewport и не зависит от крайней кнопки. */
+@media (max-width: 1100px) {
+  body .np:not(.lyrics-on) .np-eq {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    bottom: 82px;
+    width: min(400px, calc(100vw - 24px));
+    max-height: calc(100vh - 108px);
+    max-height: calc(100dvh - 108px);
+    overflow-y: auto;
+    transform: translateX(-50%);
+  }
+}
+
+/* Длинные названия пресетов получают столько колонок, сколько реально помещается. */
+body.theme-orbit .np-eq .ne-presets {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+@media (max-width: 360px) {
+  body.theme-orbit .np-eq .ne-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* На узком экране сцена важнее навигации: отдаём ей всю рабочую ширину. */
+@media (max-width: 720px) {
+  body:has(#view[data-page="visualizer"]) #app { grid-template-columns: minmax(0, 1fr); }
+  body:has(#view[data-page="visualizer"]) .sidebar,
+  body:has(#view[data-page="visualizer"]) .side-panel { display: none; }
+  body:has(#view[data-page="visualizer"]) .main { grid-column: 1 / -1; }
+  body:has(#view[data-page="visualizer"]) #view.full { padding: 10px; }
+  body:has(#view[data-page="visualizer"]) .vz-stage { min-height: 0; }
+}
+
+/* Компактная командная панель погружения: сначала трек и управление, потом подсказки. */
+@media (max-width: 1100px) {
+  body.wave-focus .wv-hero:not([data-orbit-fallback]),
+  .wv-hero:fullscreen:not([data-orbit-fallback]) {
+    grid-template-columns: minmax(280px, .78fr) minmax(0, 1.22fr);
+    gap: 12px;
+    padding: 16px;
+  }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-copy,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-copy {
+    max-height: calc(100% - 32px);
+    padding: 16px;
+  }
+  body.wave-focus .wv-hero.orbit-observatory .wv-title,
+  .wv-hero:fullscreen.orbit-observatory .wv-title {
+    margin: 8px 0 10px;
+    font-size: clamp(24px, 3vw, 36px);
+    line-height: 1.02;
+    letter-spacing: -1.2px;
+  }
+  body.wave-focus .wv-sub,
+  .wv-hero:fullscreen .wv-sub { display: none; }
+  body.wave-focus #wvNowSlot,
+  .wv-hero:fullscreen #wvNowSlot { margin-top: 10px; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-now,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-now { padding: 10px; gap: 8px 6px; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-now img,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-now img { height: clamp(64px, 12vh, 110px); }
+  body.wave-focus .wv-now .nt div,
+  .wv-hero:fullscreen .wv-now .nt div { font-size: 14px; }
+  body.wave-focus .wv-now .nt .a,
+  .wv-hero:fullscreen .wv-now .nt .a { font-size: 11px; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-world-guide,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-world-guide,
+  body.wave-focus .wv-focus-footer,
+  .wv-hero:fullscreen .wv-focus-footer { display: none !important; }
+  body.wave-focus .wv-focus-transport,
+  .wv-hero:fullscreen .wv-focus-transport { margin-top: 8px; padding-top: 8px; }
+  .wv-focus-play-slot,
+  body.wave-focus .wv-focus-play-slot .wv-play,
+  .wv-hero:fullscreen .wv-focus-play-slot .wv-play { width: 44px; height: 44px; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-focus-volume,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-focus-volume { margin-top: 8px; padding: 4px 8px; }
+  body.wave-focus .wv-focus-volume .icon-btn,
+  .wv-hero:fullscreen .wv-focus-volume .icon-btn { width: 24px; height: 24px; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-focus-seek,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-focus-seek { margin-top: 6px; }
+}
+
+@media (max-width: 720px) {
+  body.wave-focus .wv-hero:not([data-orbit-fallback]),
+  .wv-hero:fullscreen:not([data-orbit-fallback]) {
+    grid-template-columns: minmax(210px, .8fr) minmax(0, 1.2fr);
+    gap: 10px;
+    padding: 12px;
+  }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-copy,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-copy {
+    max-height: calc(100% - 24px);
+    padding: 16px;
+  }
+  body.wave-focus .wv-hero.orbit-observatory .wv-title,
+  .wv-hero:fullscreen.orbit-observatory .wv-title { font-size: clamp(22px, 3.4vw, 30px); }
+  body.wave-focus .wv-sub,
+  .wv-hero:fullscreen .wv-sub { display: none; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-now img,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-now img { height: 84px; }
+  body.wave-focus .wv-now .nt div,
+  .wv-hero:fullscreen .wv-now .nt div { font-size: 14px; }
+  body.wave-focus .wv-now .nt .a,
+  .wv-hero:fullscreen .wv-now .nt .a { font-size: 11px; }
+  .wv-focus-transport-copy { display: none; }
+  body.wave-focus .wv-hero:not([data-orbit-fallback]) .wv-focus-volume,
+  .wv-hero:fullscreen:not([data-orbit-fallback]) .wv-focus-volume { padding: 5px 8px; }
+}
+
+/* Живой WebGL не требует размытия панели над ним: убираем лишнюю работу композитора. */
+body.wave-focus .wv-copy,
+.wv-hero:fullscreen .wv-copy {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.wave-focus .wv-3d-stage { contain: layout style paint; }

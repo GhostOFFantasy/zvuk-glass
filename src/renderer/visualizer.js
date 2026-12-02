@@ -22,6 +22,8 @@
   let accent = '#9d8cff';
   let accent2 = '#ff7ab6';
   let tIdle = 0;
+  let nextTickAt = 0;
+  const MAX_FRAME_MS = 1000 / 60;
 
   const observedCanvases = new WeakMap();
   const canvasVisibility = new IntersectionObserver((entries) => {
@@ -197,6 +199,14 @@
 
   function loop() {
     raf = 0;
+    if (!handles.size || Viz.hidden) { nextTickAt = 0; return; }
+    const tickNow = performance.now();
+    if (nextTickAt && tickNow + .35 < nextTickAt) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    if (!nextTickAt || tickNow - nextTickAt > 250) nextTickAt = tickNow;
+    do { nextTickAt += MAX_FRAME_MS; } while (nextTickAt <= tickNow);
     for (const h of [...handles]) {
       if (!h.canvas.isConnected) {
         h.seekEl?._ringSeekCleanup?.();
@@ -206,7 +216,7 @@
         observedCanvases.delete(h.canvas);
       }
     }
-    if (!handles.size || Viz.hidden) return;
+    if (!handles.size || Viz.hidden) { nextTickAt = 0; return; }
     const live = AudioFX.ready && !Player.audio.paused;
     quiet = live || Viz.level > 0.002 || Viz.beat > 0.01 ? 0 : quiet + 1;
     if (quiet > 90) {
@@ -214,6 +224,7 @@
       for (const h of handles) if (h.onscreen !== false && (h.opts.idle || h.opts.onFrame)) calm = false;
       if (Viz.audioConsumers.size) calm = false;
       if (calm) {
+        nextTickAt = 0;
         nap = setTimeout(() => {
           nap = 0;
           start();
@@ -223,7 +234,7 @@
     }
     raf = requestAnimationFrame(loop);
     Viz._frames = (Viz._frames || 0) + 1;
-    const now = performance.now();
+    const now = tickNow;
     const tickDt = Math.min(0.05, Math.max(0.001, (now - (Viz._tickAt || now - 16.67)) / 1000));
     Viz._tickAt = now;
     tIdle += tickDt;
@@ -248,6 +259,10 @@
           if (target - h._fpsDone > 2) h._fpsDone = target - 1;
           h._fpsDone = target;
         }
+      }
+      if (h._due && window.ZgResize?.active) {
+        if (now - (h._resizeDrawAt || 0) < 40) h._due = false;
+        else h._resizeDrawAt = now;
       }
       if (h._due) {
         needData = true;
@@ -279,7 +294,9 @@
 
   function fit(h) {
     const c = h.canvas;
-    const dpr = Math.min(h.opts.maxDpr || 2, window.devicePixelRatio || 1);
+    const fullDpr = Math.min(h.opts.maxDpr || 2, window.devicePixelRatio || 1);
+    const resizing = Boolean(window.ZgResize?.active);
+    const dpr = resizing ? Math.min(fullDpr, 0.65) : fullDpr;
     // clientWidth/clientHeight внутри кадра после вставки строк вызывали принудительный layout.
     // ResizeObserver хранит актуальную геометрию между реальными изменениями размера.
     if (h._cssW == null || h._fitDpr !== dpr) {
@@ -287,8 +304,11 @@
       h._cssH = c.clientHeight;
     }
     h._fitDpr = dpr;
-    const w = Math.max(1, Math.round(h._cssW * dpr));
-    const ht = Math.max(1, Math.round(h._cssH * dpr));
+    // Во время перетаскивания рамки буфер меняется ступенями, CSS незаметно
+    // масштабирует последние несколько пикселей. После паузы возвращается точный размер.
+    const quantum = resizing ? 24 : 1;
+    const w = Math.max(1, Math.round(h._cssW * dpr / quantum) * quantum);
+    const ht = Math.max(1, Math.round(h._cssH * dpr / quantum) * quantum);
     if (c.width !== w || c.height !== ht) {
       c.width = w;
       c.height = ht;
