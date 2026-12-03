@@ -14,6 +14,7 @@ mod media;
 #[cfg(target_os = "android")]
 mod mobile;
 mod net;
+mod recap;
 mod store;
 #[cfg_attr(windows, path = "sync_windows.rs")]
 #[cfg_attr(not(windows), path = "sync_other.rs")]
@@ -84,6 +85,10 @@ impl Args {
                 _ => {}
             }
         }
+        if cfg!(feature = "preview-build") {
+            // Ручной тестовый EXE обязан работать автономно даже без аргументов командной строки.
+            a.portable = true;
+        }
         a
     }
     fn demo(&self) -> bool {
@@ -102,6 +107,7 @@ struct App {
     sync: sync::Sync,
     lyrics: lyrics::Lyrics,
     streams: media::Streams,
+    recap: recap::RecapStore,
     updates: Arc<updates::Updates>,
     shot_taken: AtomicBool,
 }
@@ -214,6 +220,235 @@ async fn zvuk_call(app: S<'_>, method: String, args: Vec<Value>) -> Result<Value
     Ok(r)
 }
 
+// ---------- Годовые итоги: локальный журнал + бережный импорт истории Zvuk ----------
+fn recap_period(year: u32) -> Option<(i64, i64)> {
+    use chrono::{Local, TimeZone};
+    let (start, end): ((i32, u32, u32), (i32, u32, u32)) = if year == 2026 {
+        // Первый выпуск использует доступную серверную историю и не притворяется полным годом.
+        ((2026, 1, 1), (2026, 12, 1))
+    } else if year >= 2027 {
+        (((year - 1) as i32, 12, 1), (year as i32, 12, 1))
+    } else {
+        return None;
+    };
+    let local_ms = |(y, m, d): (i32, u32, u32)| {
+        Local
+            .with_ymd_and_hms(y, m, d, 0, 0, 0)
+            .single()
+            .map(|v| v.timestamp_millis())
+    };
+    Some((local_ms(start)?, local_ms(end)?))
+}
+
+fn current_recap_year(now_ms: i64) -> u32 {
+    use chrono::{Datelike, Local, TimeZone};
+    Local
+        .timestamp_millis_opt(now_ms)
+        .single()
+        .map(|now| {
+            if now.month() == 12 {
+                now.year() as u32 + 1
+            } else {
+                now.year() as u32
+            }
+        })
+        .unwrap_or(2027)
+}
+
+async fn recap_sync_remote(app: &App) -> Result<Value, ApiError> {
+    if app.client.token().is_none() {
+        return Ok(json!({ "skipped": true, "reason": "unauthorized" }));
+    }
+    let _guard = app.recap.remote_sync.lock().await;
+    let previous_latest = app.recap.latest_remote_ms();
+    let mut offset = 0i64;
+    let mut imported = 0usize;
+    let mut fetched = 0usize;
+    let mut pages = 0usize;
+    loop {
+        let page = app.client.listening_history_page(100, offset).await?;
+        let raw_count = page.get("rawCount").and_then(Value::as_i64).unwrap_or(0);
+        let empty = Vec::new();
+        let items = page
+            .get("items")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty);
+        let oldest = items
+            .iter()
+            .filter_map(|item| recap::parse_api_time(item.get("playedAt").unwrap_or(&Value::Null)))
+            .min();
+        imported += app
+            .recap
+            .import_remote(items)
+            .map_err(|e| err("RECAP_DB", e.to_string()))?;
+        fetched += raw_count.max(0) as usize;
+        pages += 1;
+        offset += 100;
+        if raw_count < 100
+            || previous_latest.is_some_and(|latest| oldest.is_some_and(|old| old <= latest))
+        {
+            break;
+        }
+        if pages >= 250 {
+            return Err(err("RECAP_HISTORY_LIMIT", "История слишком велика для одного импорта. Сохранённые события останутся, а следующий импорт продолжит работу."));
+        }
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    app.recap.set_last_sync(now);
+    let (_, remote_total) = app.recap.counts();
+    Ok(
+        json!({ "imported": imported, "fetched": fetched, "pages": pages, "remoteTotal": remote_total, "lastSyncMs": now }),
+    )
+}
+
+#[tauri::command]
+async fn recap_sync(app: S<'_>) -> Result<Value, ApiError> {
+    recap_sync_remote(&app).await
+}
+
+#[tauri::command]
+fn recap_local_upsert(app: S<'_>, event: Value) -> Result<bool, ApiError> {
+    if !app.store.get("recapEnabled").as_bool().unwrap_or(true) {
+        return Ok(false);
+    }
+    let Some((collection_start, _)) = recap_period(2027) else {
+        return Ok(false);
+    };
+    if event.get("startedMs").and_then(Value::as_i64).unwrap_or(0) < collection_start {
+        return Ok(false);
+    }
+    app.recap
+        .upsert_local(&event)
+        .map_err(|e| err("RECAP_DB", e.to_string()))?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn recap_state(app: S<'_>) -> Result<Value, ApiError> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let current_year = current_recap_year(now);
+    let (_, release_ms) = recap_period(current_year)
+        .ok_or_else(|| err("RECAP_PERIOD", "Некорректный период итогов"))?;
+    let (local_total, remote_total) = app.recap.counts();
+    Ok(json!({
+        "enabled": app.store.get("recapEnabled").as_bool().unwrap_or(true),
+        "availableYear": current_year - 1,
+        "currentYear": current_year,
+        "nextReleaseMs": release_ms,
+        "localTotal": local_total,
+        "remoteTotal": remote_total,
+        "lastSyncMs": app.recap.last_sync(),
+    }))
+}
+
+#[tauri::command]
+async fn recap_build(app: S<'_>, year: u32) -> Result<Value, ApiError> {
+    let (start_ms, end_ms) = recap_period(year)
+        .ok_or_else(|| err("RECAP_PERIOD", "Итоги доступны начиная с 2026 года"))?;
+    let mut remote = Value::Null;
+    let mut warning = None;
+    if app.client.token().is_some() {
+        match recap_sync_remote(&app).await {
+            Ok(value) => remote = value,
+            Err(error) => warning = Some(error.message),
+        }
+    } else {
+        warning = Some("Войдите в аккаунт Zvuk, чтобы добавить серверную историю.".into());
+    }
+    let missing_tracks = app.recap.remote_ids_missing_metadata();
+    if app.client.token().is_some() && !missing_tracks.is_empty() {
+        match app.client.get_tracks(&missing_tracks).await {
+            Ok(tracks) => {
+                app.recap
+                    .update_remote_tracks(&tracks)
+                    .map_err(|e| err("RECAP_DB", e.to_string()))?;
+            }
+            Err(_) => {
+                if warning.is_none() {
+                    warning = Some(
+                        "Часть карточек треков не обновилась. События и даты сохранены.".into(),
+                    );
+                }
+            }
+        }
+    }
+    let (events, matched) = app.recap.canonical_events(start_ms, end_ms);
+    let mut release_ids = events
+        .iter()
+        .filter_map(|event| {
+            event
+                .pointer("/track/release/id")
+                .and_then(Value::as_str)
+                .map(String::from)
+        })
+        .collect::<Vec<_>>();
+    release_ids.sort();
+    release_ids.dedup();
+    let cached = app.recap.genre_map(&release_ids);
+    let missing = release_ids
+        .iter()
+        .filter(|id| !cached.contains_key(*id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if app.client.token().is_some() && !missing.is_empty() {
+        for chunk in missing.chunks(40) {
+            match app.client.release_genres(chunk).await {
+                Ok(releases) => {
+                    for release in releases.as_array().cloned().unwrap_or_default() {
+                        let Some(id) = release.get("id").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let genres = release
+                            .get("genres")
+                            .and_then(Value::as_array)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(|g| {
+                                        g.get("name").and_then(Value::as_str).map(String::from)
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        let _ = app.recap.save_genres(
+                            id,
+                            &genres,
+                            chrono::Utc::now().timestamp_millis(),
+                        );
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+    let genres = app.recap.genre_map(&release_ids);
+    let actual_start = events
+        .iter()
+        .filter_map(|event| event.get("playedMs").and_then(Value::as_i64))
+        .min();
+    let actual_end = events
+        .iter()
+        .filter_map(|event| event.get("playedMs").and_then(Value::as_i64))
+        .max();
+    let now = chrono::Utc::now().timestamp_millis();
+    let (local_total, remote_total) = app.recap.counts();
+    Ok(json!({
+        "year": year,
+        "period": {
+            "startMs": start_ms, "endMs": end_ms,
+            "actualStartMs": actual_start, "actualEndMs": actual_end,
+            "partial": year == 2026,
+            "ready": year == 2026 || now >= end_ms,
+            "current": now >= start_ms && now < end_ms,
+        },
+        "events": events,
+        "genres": genres,
+        "stats": { "matched": matched, "localTotal": local_total, "remoteTotal": remote_total },
+        "sync": remote,
+        "warning": warning,
+    }))
+}
+
 // ---------- Настройки ----------
 #[tauri::command]
 fn settings_get(app: S<'_>) -> Value {
@@ -299,10 +534,10 @@ fn player_state(window: WebviewWindow, st: Value) {
             .filter(|t| !t.is_empty())
         {
             Some(t) => format!(
-                "{t} — {} · Zvuk Glass",
+                "{t} — {} · Zvuk Nova",
                 st.get("artist").and_then(Value::as_str).unwrap_or("")
             ),
-            None => "Zvuk Glass".into(),
+            None => "Zvuk Nova".into(),
         };
         let _ = window.set_title(&title);
     }
@@ -430,7 +665,7 @@ fn open_external(handle: &AppHandle, url: &str) {
 /// Всё остальное — даже если страница (или клип) попробует перейти по ссылке — не открывается.
 fn external_ok(url: &str) -> bool {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"^https://((www\.)?zvuk\.com|console\.cloud\.google\.com|(www\.|m\.)?youtube\.com|youtu\.be|github\.com)/").unwrap()).is_match(url)
+    RE.get_or_init(|| regex::Regex::new(r"^https://((www\.)?zvuk\.com|console\.cloud\.google\.com|(www\.|m\.)?youtube\.com|youtu\.be|github\.com|t\.me)/").unwrap()).is_match(url)
 }
 
 #[tauri::command]
@@ -886,7 +1121,7 @@ fn create_window(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<WebviewWin
     }
 
     let mut b = WebviewWindowBuilder::new(handle, "main", WebviewUrl::App("index.html".into()))
-        .title("Zvuk Glass")
+        .title("Zvuk Nova")
         .inner_size(
             if shot {
                 1400.0
@@ -1219,6 +1454,10 @@ pub fn run() {
             auth_token,
             auth_logout,
             zvuk_call,
+            recap_sync,
+            recap_local_upsert,
+            recap_state,
+            recap_build,
             settings_get,
             settings_set,
             media_pick,
@@ -1264,6 +1503,8 @@ pub fn run() {
                 sync: sync::Sync::new(),
                 lyrics: lyrics::Lyrics::new(),
                 streams: media::Streams::new(),
+                recap: recap::RecapStore::open(&dir)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?,
                 client: ZvukClient::new(),
                 profile: Mutex::new(None),
                 auth_ready: ready_rx,
@@ -1307,7 +1548,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("не удалось запустить Zvuk Glass");
+        .expect("не удалось запустить Zvuk Nova");
 
     tauri_app.run(move |handle, event| {
         if let RunEvent::Exit = event {
@@ -1321,4 +1562,23 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::external_ok;
+
+    #[test]
+    fn telegram_channel_is_allowed_without_opening_lookalikes() {
+        assert!(external_ok("https://t.me/sberzvukpc"));
+        assert!(!external_ok("http://t.me/sberzvukpc"));
+        assert!(!external_ok("https://t.me.evil.example/sberzvukpc"));
+    }
+
+    #[test]
+    fn existing_external_destinations_remain_allowed() {
+        assert!(external_ok("https://zvuk.com/"));
+        assert!(external_ok("https://github.com/GhostOFFantasy/zvuk-glass"));
+        assert!(external_ok("https://www.youtube.com/watch?v=test"));
+    }
 }

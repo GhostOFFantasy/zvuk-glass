@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data: blob: http://zgm.localhost https://zvuk.com https://*.zvuk.com https://zvooq.com https://*.zvooq.com https://*.sbercloud.ru https://i.ytimg.com; media-src 'self' blob: http://zgs.localhost http://zgm.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' blob: ipc: http://ipc.localhost http://zgs.localhost; font-src 'self' data:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'" />
-  <title>Zvuk Glass</title>
+  <title>Zvuk Nova</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="glass-ui.css" />
   <link rel="stylesheet" href="orbital-theme.css" />
@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="translation.css" />
   <link rel="stylesheet" href="np-scale.css" />
   <link rel="stylesheet" href="viz-scale.css" />
+  <link rel="stylesheet" href="recap.css" />
 </head>
 <body>
   <!-- Фон: размытая обложка / свои обои / видео / градиент + цветные пятна -->
@@ -52,10 +53,11 @@
 
   <div id="app" class="hidden">
     <header class="titlebar">
-      <div class="brand" aria-label="Zvuk Glass">
+      <div class="brand" aria-label="Zvuk Nova">
         <img class="brand-logo" src="brand.svg" alt="" />
-        <span class="brand-word"><b>ZVUK</b><strong>GLASS</strong></span>
+        <span class="brand-word"><b>ZVUK</b><strong>NOVA</strong></span>
       </div>
+      <button class="icon-btn glass-btn recap-launch" id="recapLaunch" data-act="nav" data-view="recap" title="Итоги года" aria-label="Итоги года"><span class="i" data-icon="recap"></span></button>
       <div class="tb-nav">
         <button class="icon-btn glass-btn" data-act="back" title="Назад (Alt+←)" id="btnBack"><span class="i" data-icon="chevronLeft"></span></button>
         <button class="icon-btn glass-btn" data-act="forward" title="Вперёд (Alt+→)" id="btnFwd"><span class="i" data-icon="chevronRight"></span></button>
@@ -70,7 +72,8 @@
         <div class="recent-top-list" id="recentTopList"></div>
       </div>
       <div class="tb-right">
-        <button class="profile-chip glass" data-act="nav" data-view="settings" id="profileChip"></button>
+        <button class="profile-chip glass" data-act="nav" data-view="settings" id="profileChip" aria-label="Открыть настройки профиля"></button>
+        <button class="icon-btn glass-btn telegram-launch" data-act="open-telegram" title="Telegram-канал Zvuk Nova" aria-label="Открыть Telegram-канал Zvuk Nova"><span class="i" data-icon="telegram"></span></button>
       </div>
     </header>
 
@@ -220,7 +223,7 @@
       <div class="login-intro">
         <div class="page-kicker"><span class="signal-dot"></span>Музыка в вашем пространстве</div>
         <img class="brand-logo big" src="brand.svg" alt="" />
-        <h1>ZVUK<br><span>GLASS</span></h1>
+        <h1>ZVUK<br><span>NOVA</span></h1>
         <p class="muted">Ваша музыка — в новом пространстве. Подключите аккаунт Zvuk, чтобы открыть свою орбиту.</p>
         <div class="login-orbit" aria-hidden="true"><i></i><i></i><span></span></div>
       </div>
@@ -276,6 +279,7 @@
   <script src="ink.js"></script>
   <script src="player.js"></script>
   <script src="views.js"></script>
+  <script src="recap.js"></script>
   <script src="np.js"></script>
   <script src="app.js"></script>
 </body>

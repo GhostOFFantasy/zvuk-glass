@@ -791,6 +791,15 @@ impl ZvukClient {
         Ok(d.pointer("/getReleases/0").cloned().unwrap_or(Value::Null))
     }
 
+    /// Жанры сразу для группы релизов: годовой отчёт не делает отдельный запрос на каждый альбом.
+    pub async fn release_genres(&self, ids: &[String]) -> ApiResult {
+        let q = "query getRecapGenres($ids: [ID!]!) { getReleases(ids: $ids) { id genres { id name } } }";
+        let d = self.gql("getRecapGenres", q, json!({ "ids": ids })).await?;
+        Ok(Value::Array(arr(d
+            .get("getReleases")
+            .unwrap_or(&Value::Null))))
+    }
+
     pub async fn get_artist(&self, id: &str) -> ApiResult {
         let q = format!(
             "query getArtists($ids: [ID!]!) {{ getArtists(ids: $ids) {{
@@ -1310,6 +1319,37 @@ impl ZvukClient {
         }))
     }
 
+    /// Лёгкая страница истории для итогов. Подробные карточки догружаются отдельно пакетами:
+    /// так длинная пагинация не обрезается из-за тяжёлого GraphQL-ответа.
+    pub async fn listening_history_page(&self, limit: i64, offset: i64) -> ApiResult {
+        let q = "query listeningHistory($limit: Int, $offset: Int) { listeningHistory(limit: $limit, offset: $offset) { lastListeningDttm mediaContent { __typename ... on Track { id duration } } } }";
+        let d = self
+            .gql(
+                "listeningHistory",
+                q,
+                json!({ "limit": limit, "offset": offset }),
+            )
+            .await?;
+        let raw = arr(d.get("listeningHistory").unwrap_or(&Value::Null));
+        let raw_count = raw.len();
+        let items = raw
+            .into_iter()
+            .filter(|x| {
+                x.pointer("/mediaContent/__typename")
+                    .and_then(Value::as_str)
+                    == Some("Track")
+            })
+            .map(|x| {
+                json!({
+                    "playedAt": x.get("lastListeningDttm").cloned().unwrap_or(Value::Null),
+                    "track": x.get("mediaContent").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({ "items": items, "rawCount": raw_count }))
+    }
+
+    /// Обычная страница «История» по-прежнему получает полные треки одним запросом.
     pub async fn listening_history(&self, limit: i64) -> ApiResult {
         let q = format!(
             "query listeningHistory($limit: Int, $offset: Int) {{ listeningHistory(limit: $limit, offset: $offset) {{

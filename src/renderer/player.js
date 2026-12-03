@@ -403,6 +403,8 @@
       if (this.index >= 0 && audio.currentTime > 15) this._ensureBuffer();
     },
     _ended() {
+      // Годовая статистика завершает сессию до повтора или смены трека.
+      this.emit('ended', { track: this.current });
       if (this.repeat === 'one') {
         audio.currentTime = 0;
         audio.play().catch(() => {});

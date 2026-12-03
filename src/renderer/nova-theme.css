@@ -69,7 +69,6 @@ body.theme-orbit .recent-top-label { font: 500 10px var(--font); letter-spacing:
 body.theme-orbit .tb-right { margin-right: 142px; }
 body.theme-orbit .profile-chip { height: 42px; padding: 3px 3px 3px 12px; gap: 10px; border-radius: 14px; background: #14171e; box-shadow: inset 0 0 0 1px var(--line); }
 body.theme-orbit .profile-chip:hover { transform: none; background: #1a1e26; box-shadow: inset 0 0 0 1px var(--line-bright); }
-body.theme-orbit .profile-chip .ava { width: 34px; height: 34px; border-radius: 11px; background: linear-gradient(145deg, #303a42, #252335); }
 body.theme-orbit .profile-copy small { font: 400 9px var(--font); letter-spacing: 0; }
 
 /* Навигация */
@@ -239,7 +238,6 @@ body.theme-orbit .design-tile .pv { border-radius: 11px; }
 body.theme-orbit .design-tile .pv.orbit { background: radial-gradient(circle at 55% 40%, rgba(172,232,208,.13), transparent 45%), #141820; }
 body.theme-orbit .design-tile .pv.orbit i:nth-child(1) { background: var(--nova-mint); box-shadow: none; }
 body.theme-orbit .design-tile .pv.orbit i:nth-child(2) { border-color: rgba(188,178,244,.55); box-shadow: none; }
-body.theme-orbit .account .ava { border-radius: 20px; }
 body.theme-orbit .view.full { padding: 10px; }
 body.theme-orbit .vz-stage, body.theme-orbit .viz-stage { border-radius: 22px; }
 body.theme-orbit .vz-panel, body.theme-orbit .vz-tools .tool, body.theme-orbit .viz-info.glass { border-radius: 16px; background: rgba(17,20,27,.94); }

@@ -125,11 +125,18 @@ if (next !== cur) {
   step(`Версия ${cur} → ${next}`);
   pkg.version = next;
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+  const lockPath = join(root, 'package-lock.json');
+  if (existsSync(lockPath)) {
+    const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+    lock.version = next;
+    if (lock.packages?.['']) lock.packages[''].version = next;
+    writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
+  }
   const cargo = readFileSync(cargoPath, 'utf8').replace(/^version = "[^"]+"/m, `version = "${next}"`);
   writeFileSync(cargoPath, cargo);
   // обновить номер в Cargo.lock без сети
   spawnSync('cargo', ['update', '--workspace', '--offline'], { cwd: join(root, 'src-tauri'), stdio: 'ignore', env: withPath(process.env), shell: false });
-  run('git', ['add', 'package.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock']);
+  run('git', ['add', 'package.json', 'package-lock.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock']);
   run('git', ['commit', '-m', `Версия ${next}`]);
 } else step(`Выпускаем текущую версию ${cur}`);
 
@@ -145,8 +152,8 @@ try {
   existing = JSON.parse(run(GH, ['release', 'view', tag, ...R, '--json', 'isDraft'], ghEnv));
 } catch {}
 if (existing && !existing.isDraft) fail(`Релиз ${tag} уже опубликован на GitHub. Выберите другой номер версии.`);
-const notes = notesArg || changelogNotes || `Zvuk Glass ${next}`;
-if (!existing) run(GH, ['release', 'create', tag, ...R, '--draft', '--verify-tag', '--title', `Zvuk Glass ${next}`, '--notes', notes], ghEnv);
+const notes = notesArg || changelogNotes || `Zvuk Nova ${next}`;
+if (!existing) run(GH, ['release', 'create', tag, ...R, '--draft', '--verify-tag', '--title', `Zvuk Nova ${next}`, '--notes', notes], ghEnv);
 
 step('Собираем приложение и установщик (несколько минут)');
 // Вызываем программный API: в agent-среде process.execPath может указывать на host-приложение,
@@ -162,7 +169,7 @@ if (b.status !== 0) fail('Сборка не удалась (см. вывод в�
 
 // ---------- Файлы релиза ----------
 const nsisDir = join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis');
-const built = join(nsisDir, `Zvuk Glass_${next}_x64-setup.exe`);
+const built = join(nsisDir, `Zvuk Nova_${next}_x64-setup.exe`);
 if (!existsSync(built) || !existsSync(built + '.sig')) fail(`Не найден собранный установщик: ${built}`);
 const dist = join(root, 'dist');
 rmSync(dist, { recursive: true, force: true });

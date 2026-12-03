@@ -1,7 +1,7 @@
 [package]
 name = "zvuk-glass"
 version = "4.3.0"
-description = "Zvuk Glass — неофициальный плеер для Zvuk"
+description = "Zvuk Nova — неофициальный плеер для Zvuk"
 authors = ["GhostOFFantasy"]
 edition = "2021"
 rust-version = "1.85"
@@ -25,6 +25,7 @@ base64 = "0.22"
 regex = "1"
 url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance = "2.5"
@@ -62,6 +63,10 @@ tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
 jni = "0.21"
 ndk-context = "0.1"
+
+[features]
+# Отдельный ручной preview: изолированный профиль и никакого перенаправления на установленную копию.
+preview-build = []
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

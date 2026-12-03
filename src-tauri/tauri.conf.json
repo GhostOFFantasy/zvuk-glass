@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zvuk Glass",
+  "productName": "Zvuk Nova",
   "version": "../package.json",
   "identifier": "com.zvukglass.app",
   "build": {
@@ -19,7 +19,7 @@
       "nsis"
     ],
     "publisher": "GhostOFFantasy",
-    "shortDescription": "Zvuk Glass",
+    "shortDescription": "Zvuk Nova",
     "longDescription": "Неофициальный десктопный плеер для Zvuk (zvuk.com)",
     "copyright": "GhostOFFantasy",
     "category": "Music",

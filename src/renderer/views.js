@@ -1440,8 +1440,6 @@
       full: 'Все видимые эффекты и анимации активны. Полное разрешение, материалы и максимальная частота дисплея.',
       eco: 'Только декоративный фон становится статичным. Разрешение, материалы и частота кадров не снижаются.',
     };
-    const name = App.displayName();
-    const av = App.avatarUrl(160);
     const seg = (key, list, cur) => `<div class="seg">${list.map(([id, label]) => `<button class="${cur === id ? 'on' : ''}" data-cseg="${key}" data-val="${id}">${label}</button>`).join('')}</div>`;
     const range = (key, min, max, step, fmt) =>
       `<div class="ctrl"><input type="range" class="range" data-cset="${key}" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-fmt="${fmt}" aria-label="${RANGE_LABELS[key] || key}"><span class="range-val"></span></div>`;
@@ -1462,17 +1460,15 @@
       <div class="settings">
         <div class="set-card glass">
           <div class="account">
-            <div class="ava" data-cmedia="avatar" data-kind="image" title="Сменить аватар">${av ? `<img src="${esc(av)}" alt="">` : esc(name[0] || 'Z')}</div>
             <div style="min-width:0">
               <input class="input name-input" id="nameInput" maxlength="40" placeholder="${esc(p.name || 'Ваше имя')}" value="${esc(App.settings.profileLocal.name || '')}" aria-label="Имя профиля в приложении" />
               <div class="muted small" style="margin-top:6px">Zvuk ID ${esc(p.id || '—')}</div><div id="subInfo"></div>
             </div>
             <div style="margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end">
-              ${Custom.media.avatar ? `<button class="btn small" data-cclear="avatar">${icon('trash')}Убрать фото</button>` : ''}
               <button class="btn small" data-act="logout">${icon('logout')}Выйти</button>
             </div>
           </div>
-          <div class="muted small" style="margin-top:12px">Имя и аватар хранятся только в приложении и не меняют ваш профиль в Zvuk.</div>
+          <div class="muted small" style="margin-top:12px">Имя хранится только в приложении и не меняет ваш профиль в Zvuk.</div>
         </div>
 
         <div class="set-title">Звук</div>
@@ -1502,13 +1498,10 @@
 
         <div class="set-title">Стиль интерфейса</div>
         <div class="set-card glass">
-          <div class="design-tiles">
-            <button class="design-tile${s.design === 'orbit' ? ' on' : ''}" data-cseg="design" data-val="orbit">
+          <div class="design-tiles has-dev-note">
+            <button class="design-tile on" data-cseg="design" data-val="orbit" aria-pressed="true">
               <div class="pv orbit"><i></i><i></i><i></i></div><b>Орбитальная</b><span>Матовая музыкальная среда и мягкий свет</span></button>
-            <button class="design-tile${s.design === 'glass' ? ' on' : ''}" data-cseg="design" data-val="glass">
-              <div class="pv glassy"><i></i><i></i><i></i></div><b>Жидкое стекло</b><span>Полупрозрачные панели, размытие и блики</span></button>
-            <button class="design-tile${s.design === 'classic' ? ' on' : ''}" data-cseg="design" data-val="classic">
-              <div class="pv flat"><i></i><i></i><i></i></div><b>Обычный</b><span>Плотные тёмные панели, как в Spotify. Работает быстрее.</span></button>
+            <div class="style-dev-note" role="note">Другие стили в разработке</div>
           </div>
         </div>
 
@@ -1579,7 +1572,7 @@
         </div>
         <div class="set-card glass" id="aboutCard">
           <h3>О программе</h3>
-          <div class="row"><div class="lbl">Zvuk Glass <span class="ver-pill" id="appVer"></span><div class="s" id="updLine" role="status" aria-atomic="true">&nbsp;</div></div><div class="ctrl" id="updCtrl"></div></div>
+          <div class="row"><div class="lbl">Zvuk Nova <span class="ver-pill" id="appVer"></span><div class="s" id="updLine" role="status" aria-atomic="true">&nbsp;</div></div><div class="ctrl" id="updCtrl"></div></div>
           <div class="muted small" style="margin-top:4px">Неофициальный клиент. Использует внутренний API zvuk.com, поэтому после обновлений сервиса что-то может перестать работать. Новые версии приходят сами через GitHub.</div>
         </div>
       </div>`;
@@ -1760,13 +1753,11 @@
       } else if (d.cmedia) {
         const url = await Custom.pickMedia(d.cmedia, d.kind);
         if (!url) return;
-        if (d.cmedia === 'avatar') App.renderProfileChip();
-        else Custom.apply();
+        Custom.apply();
         rerender();
       } else if (d.cclear) {
         await Custom.clearMedia(d.cclear);
-        if (d.cclear === 'avatar') App.renderProfileChip();
-        else Custom.apply();
+        Custom.apply();
         rerender();
       }
     });

@@ -71,7 +71,6 @@ button { transition-property: transform, color, background, box-shadow, opacity,
 .recent-query:hover { background: rgba(151, 201, 244, 0.14); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
 .profile-chip { height: 40px; border-radius: 14px; padding-right: 14px; background: rgba(9, 16, 29, 0.58); box-shadow: inset 0 0 0 1px rgba(193, 225, 255, 0.1); }
 .profile-chip:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent), 0 8px 20px rgba(0,0,0,0.2); }
-.profile-chip .ava { width: 32px; height: 32px; }
 .suggest { border-radius: 18px; padding: 7px; background: rgba(10, 17, 30, 0.94); box-shadow: inset 0 0 0 1px rgba(197, 226, 255, 0.13), 0 26px 70px rgba(0,0,0,0.56); }
 .suggest .sg-item, .suggest .sg-q { border-radius: 12px; transition: background 0.2s ease, transform 0.2s var(--ease); }
 .suggest .sg-item:hover, .suggest .sg-item.active, .suggest .sg-q:hover, .suggest .sg-q.active { background: rgba(159, 204, 244, 0.12); transform: translateX(2px); }

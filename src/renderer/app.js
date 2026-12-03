@@ -39,7 +39,7 @@
     if (st.authorized) start(st);
     else {
       showLogin();
-      if (SCREENSHOT) setTimeout(() => window.zvuk.screenshotReady(), 1500);
+      if (SCREENSHOT && params.get('extra') !== 'accountrecapaudit') setTimeout(() => window.zvuk.screenshotReady(), 1500);
     }
   }
 
@@ -158,6 +158,7 @@
     Player.init(App.settings);
     App.translation.on = Boolean(App.settings.translation);
     bindPlayer();
+    Recap.init();
     Ink.start();
     Custom.setTrackTheme(null);
     // Мини-визуализатор на фоне панели плеера
@@ -231,7 +232,7 @@
     back.innerHTML = `<div class="wn glass-menu" role="dialog" aria-modal="true" aria-label="Что нового">
         <div class="wn-head">
           <div class="wn-mark">${icon('sparkle')}</div>
-          <div class="wn-tt"><div class="wn-kicker">${force ? 'Что нового' : 'Приложение обновлено'}</div><h3>Zvuk Glass ${esc(cur)}</h3></div>
+          <div class="wn-tt"><div class="wn-kicker">${force ? 'Что нового' : 'Приложение обновлено'}</div><h3>Zvuk Nova ${esc(cur)}</h3></div>
           <button class="icon-btn" data-wn="close" title="Закрыть">${icon('close')}</button>
         </div>
         <div class="wn-list" role="region" aria-label="Список изменений" tabindex="0">${entries
@@ -270,13 +271,11 @@
   }
   App.whatsNew = (force = true, version) => whatsNew(force, version);
 
-  /** Имя и аватар: свои (локальные) имеют приоритет над данными Zvuk. */
+  /** Локальное имя имеет приоритет над именем профиля Zvuk. */
   App.displayName = () => App.settings.profileLocal?.name || App.profile?.name || (App.demo ? 'Гость' : 'Профиль');
-  App.avatarUrl = (size = 64) => Custom.media.avatar || (App.profile?.image ? img(App.profile.image, size) : '');
   function renderProfileChip() {
     const name = App.displayName();
-    const av = App.avatarUrl(64);
-    $('#profileChip').innerHTML = `<span class="profile-copy"><b>${esc(name)}</b><small>Личное пространство</small></span><span class="ava">${av ? `<img src="${esc(av)}" alt="">` : esc(name[0])}</span>`;
+    $('#profileChip').innerHTML = `<span class="profile-copy"><b>${esc(name)}</b><small>Личное пространство</small></span>`;
   }
   App.renderProfileChip = renderProfileChip;
 
@@ -624,7 +623,7 @@
   const ROUTE_NAMES = {
     home: 'Главная', wave: 'Музыкальная орбита', pulse: 'Синхронизация', popular: 'Популярное', search: 'Поиск',
     visualizer: 'Визуализатор', equalizer: 'Эквалайзер', liked: 'Любимые треки', albums: 'Альбомы', artists: 'Исполнители',
-    playlists: 'Плейлисты', history: 'История', settings: 'Настройки', artist: 'Исполнитель', release: 'Релиз', playlist: 'Плейлист',
+    playlists: 'Плейлисты', history: 'История', recap: 'Итоги года', settings: 'Настройки', artist: 'Исполнитель', release: 'Релиз', playlist: 'Плейлист',
   };
   let renderSeq = 0;
   async function render(keepScroll = false, restoreScroll = 0) {
@@ -681,6 +680,7 @@
   function updateNav() {
     const v = App.route?.view;
     $$('.sidebar .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+    Recap.updateLauncher();
     moveIndicator();
     // список плейлистов не перерисовываем — только отмечаем открытый
     const pid = v === 'playlist' ? String(App.route.params.id) : null;
@@ -2061,6 +2061,9 @@
         showLogin();
         break;
       }
+      case 'open-telegram':
+        window.zvuk.openZvuk('https://t.me/sberzvukpc');
+        break;
       case 'open-zvuk':
         window.zvuk.openZvuk(d.url);
         break;
@@ -2474,6 +2477,7 @@
     await Promise.race([Promise.all(imgs.map((i) => new Promise((r) => (i.onload = i.onerror = r)))), new Promise((r) => setTimeout(r, 5000))]);
     let extra = params.get('extra') || '';
     console.warn('SCREENSHOT_FLOW assets ' + extra);
+    if (extra === 'accountrecapaudit') return; // живой CDP-аудит сам выбирает моменты снимков
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (['homenarrow', 'pulsenarrow', 'likednarrow'].includes(extra)) {
       await window.zvuk.debug.resize(1050, 740);
@@ -4832,7 +4836,7 @@
       await wait(700);
       const shownVersion = $('.wn-tt h3')?.textContent || '';
       const wnItems = $$('.wn-item').length;
-      console.warn(`SELFTEST whatsnew: shown=${Boolean($('.wn-back'))} items=${wnItems} seen=${App.settings.seenVersion} title=${shownVersion} current=${shownVersion === 'Zvuk Glass 3.0.0'} consolidated=${wnItems === 7}`);
+      console.warn(`SELFTEST whatsnew: shown=${Boolean($('.wn-back'))} items=${wnItems} seen=${App.settings.seenVersion} title=${shownVersion} current=${shownVersion === 'Zvuk Nova 3.0.0'} consolidated=${wnItems === 7}`);
     } else if (extra === 'lyrext') {
       // Тексты: сколько треков чарта без синхронизированного текста в Zvuk и сколько из них нашлось в LRCLIB
       const pop = await api('popular');

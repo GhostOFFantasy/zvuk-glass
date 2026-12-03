@@ -83,6 +83,12 @@
       thumbarIcons: (icons) => invoke('thumbar_icons', { icons }).catch(() => {}),
       appIcon: () => {}, // значок приложения теперь встроен при сборке
     },
+    recap: {
+      state: () => invoke('recap_state'),
+      build: (year) => invoke('recap_build', { year: Number(year) }),
+      sync: () => invoke('recap_sync'),
+      localUpsert: (event) => invoke('recap_local_upsert', { event }),
+    },
     /** Текст песни из LRCLIB: { text, synced, source } или null. */
     lyrics: {
       external: (t) =>

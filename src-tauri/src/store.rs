@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::crypt;
 
 // seenVersion — версия, о новинках которой пользователь уже знает (плашка «Что нового» после обновления)
-pub const PUBLIC_KEYS: [&str; 15] = [
+pub const PUBLIC_KEYS: [&str; 17] = [
     "quality",
     "volume",
     "shuffle",
@@ -27,6 +27,8 @@ pub const PUBLIC_KEYS: [&str; 15] = [
     "translation",
     "seenVersion",
     "clipLat",
+    "recapEnabled",
+    "recapSeen",
 ];
 
 fn defaults() -> Map<String, Value> {
@@ -43,6 +45,8 @@ fn defaults() -> Map<String, Value> {
         "viz": {},
         "profileLocal": {},
         "lyrics": { "external": true },
+        "recapEnabled": true,
+        "recapSeen": {},
         "media": {},
         "bounds": null,
     });

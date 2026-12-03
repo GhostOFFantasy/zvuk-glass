@@ -17,7 +17,7 @@
     compact: false,
     reduceMotion: false,
     miniViz: true,
-    design: 'orbit', // orbit — основная тема; glass — «жидкое стекло», classic — обычный плоский дизайн
+    design: 'orbit', // единственная активная тема; другие варианты находятся в разработке
     seekStyle: 'line', // line | glow | wave | liquid
     seekColor: 'white', // white | accent | rainbow
     seekHeight: 5,
@@ -84,12 +84,16 @@
 
     init(settings) {
       this.s = { ...DEFAULTS, ...(settings.custom || {}) };
+      if (this.s.design !== 'orbit') {
+        this.s.design = 'orbit';
+        window.zvuk.settings.set({ custom: this.s });
+      }
       this.media = settings.mediaUrls || {};
       this.apply();
     },
 
     set(patch, save = true) {
-      Object.assign(this.s, patch);
+      Object.assign(this.s, patch, { design: 'orbit' });
       this.apply();
       if (save) this._save();
     },
