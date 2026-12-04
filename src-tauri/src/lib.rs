@@ -298,41 +298,42 @@ fn current_recap_year(now_ms: i64) -> u32 {
         .unwrap_or(2027)
 }
 
+/// Сколько записей истории берём за один запрос. Zvuk отдаёт всю доступную историю за один
+/// вызов, а на границе страницы может вернуть на запись меньше запрошенного — поэтому о конце
+/// истории судим только по пустой странице, а не по «меньше лимита».
+const RECAP_PAGE: i64 = 5000;
+/// Страховка от бесконечной пагинации: 40 страниц — это 200 тысяч записей.
+const RECAP_MAX_PAGES: usize = 40;
+
 async fn recap_sync_remote(app: &App) -> Result<Value, ApiError> {
     if app.client.token().is_none() {
         return Ok(json!({ "skipped": true, "reason": "unauthorized" }));
     }
     let _guard = app.recap.remote_sync.lock().await;
-    let previous_latest = app.recap.latest_remote_ms();
     let mut offset = 0i64;
     let mut imported = 0usize;
     let mut fetched = 0usize;
     let mut pages = 0usize;
     loop {
-        let page = app.client.listening_history_page(100, offset).await?;
+        let page = app.client.listening_history_page(RECAP_PAGE, offset).await?;
         let raw_count = page.get("rawCount").and_then(Value::as_i64).unwrap_or(0);
+        // Пустая страница — единственный надёжный признак конца истории.
+        if raw_count <= 0 {
+            break;
+        }
         let empty = Vec::new();
         let items = page
             .get("items")
             .and_then(Value::as_array)
             .unwrap_or(&empty);
-        let oldest = items
-            .iter()
-            .filter_map(|item| recap::parse_api_time(item.get("playedAt").unwrap_or(&Value::Null)))
-            .min();
         imported += app
             .recap
             .import_remote(items)
             .map_err(|e| err("RECAP_DB", e.to_string()))?;
-        fetched += raw_count.max(0) as usize;
+        fetched += raw_count as usize;
         pages += 1;
-        offset += 100;
-        if raw_count < 100
-            || previous_latest.is_some_and(|latest| oldest.is_some_and(|old| old <= latest))
-        {
-            break;
-        }
-        if pages >= 250 {
+        offset += RECAP_PAGE;
+        if pages >= RECAP_MAX_PAGES {
             return Err(err("RECAP_HISTORY_LIMIT", "История слишком велика для одного импорта. Сохранённые события останутся, а следующий импорт продолжит работу."));
         }
     }

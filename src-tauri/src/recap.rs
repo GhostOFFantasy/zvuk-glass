@@ -165,16 +165,6 @@ impl RecapStore {
         Ok(inserted)
     }
 
-    pub fn latest_remote_ms(&self) -> Option<i64> {
-        self.conn
-            .lock()
-            .unwrap()
-            .query_row("SELECT MAX(played_ms) FROM remote_events", [], |row| {
-                row.get(0)
-            })
-            .unwrap_or(None)
-    }
-
     pub fn counts(&self) -> (usize, usize) {
         let conn = self.conn.lock().unwrap();
         let local = conn
