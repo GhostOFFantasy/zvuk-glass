@@ -16,6 +16,37 @@ const EVENT: &str = "auth:embedded";
 const HOME: &str = "https://id.zvuk.com/?redirect_url=https%3A%2F%2Fzvuk.com%2F";
 const HEADER: f64 = 76.0;
 
+/// Домены, на которых разрешён вход. Окно входа грузит чужой сайт, а команды приложения
+/// доступны любому вебвью, поэтому уводить его на посторонний хост нельзя.
+const ALLOWED_HOSTS: [&str; 3] = ["zvuk.com", "zvooq.com", "sbercloud.ru"];
+
+/// Разрешена ли навигация окна входа: только HTTPS на доменах Zvuk и about:blank.
+pub(crate) fn allowed_url(url: &url::Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    ALLOWED_HOSTS
+        .iter()
+        .any(|base| host == *base || host.ends_with(&format!(".{base}")))
+}
+
+/// Сообщаем интерфейсу о заблокированном переходе, чтобы пользователь не видел молчащую кнопку.
+fn blocked(handle: &AppHandle, url: &url::Url) {
+    emit(
+        handle,
+        "blocked",
+        url.host_str().map(String::from),
+        Some("Страница входа попыталась перейти на чужой домен — переход заблокирован.".into()),
+    );
+}
+
 pub struct EmbeddedAuth {
     generation: AtomicU64,
     probing: AtomicU64,
@@ -272,16 +303,25 @@ pub async fn auth_embedded_start(
     .background_color(tauri::window::Color(11, 13, 18, 255))
     .zoom_hotkeys_enabled(false)
     .disable_drag_drop_handler()
-    .on_navigation(|url| {
-        (url.scheme() == "https" && url.host_str().is_some()) || url.as_str() == "about:blank"
+    .on_navigation({
+        let h = handle.clone();
+        move |url| {
+            if allowed_url(url) {
+                return true;
+            }
+            blocked(&h, url);
+            false
+        }
     })
     .on_new_window({
         let h = handle.clone();
         move |url, _| {
-            if url.scheme() == "https" {
+            if allowed_url(&url) {
                 if let Some(webview) = h.get_webview(LABEL) {
                     let _ = webview.navigate(url.clone());
                 }
+            } else {
+                blocked(&h, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         }

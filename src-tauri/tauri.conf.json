@@ -52,6 +52,7 @@
       "endpoints": [
         "https://github.com/GhostOFFantasy/zvuk-glass/releases/latest/download/update.json"
       ],
+      "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
       }

@@ -1,6 +1,6 @@
-//! Обновления Android-версии: проверяем последний релиз на GitHub, тихо скачиваем APK в кэш приложения,
-//! а установку подтверждает сам Android. Подменённый файл не встанет: Android ставит обновление, только
-//! если APK подписан тем же ключом, что и установленное приложение.
+//! Обновления Android-версии: проверяем последний релиз на GitHub, а APK скачиваем в кэш приложения
+//! только по запросу пользователя — установку подтверждает сам Android. Подменённый файл не встанет:
+//! Android ставит обновление, только если APK подписан тем же ключом, что и установленное приложение.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -19,6 +19,8 @@ const EVERY: Duration = Duration::from_secs(4 * 3600);
 pub struct Updates {
     status: Mutex<Value>,
     ready: Mutex<Option<PathBuf>>,
+    /// Найденная, но ещё не скачанная версия.
+    pending: Mutex<Option<String>>,
     busy: Mutex<bool>,
     pub test: bool,
     http: reqwest::Client,
@@ -41,6 +43,7 @@ impl Updates {
         Self {
             status: Mutex::new(json!({ "state": "idle" })),
             ready: Mutex::new(None),
+            pending: Mutex::new(None),
             busy: Mutex::new(false),
             test,
             http,
@@ -71,20 +74,20 @@ impl Updates {
                 .as_str()
                 .unwrap_or("")
                 .to_string();
-            if *busy || st == "ready" {
+            if *busy || st == "ready" || st == "downloading" {
                 return self.state(app);
             }
             *busy = true;
         }
         self.send(app, json!({ "state": "checking" }));
-        if let Err(msg) = self.run(app).await {
+        if let Err(msg) = self.run_check(app).await {
             self.send(app, json!({ "state": "error", "message": msg }));
         }
         *self.busy.lock().unwrap() = false;
         self.state(app)
     }
 
-    async fn run(&self, app: &AppHandle) -> Result<(), String> {
+    async fn run_check(&self, app: &AppHandle) -> Result<(), String> {
         let net = |e: reqwest::Error| {
             if e.is_connect() || e.is_timeout() {
                 "Нет связи с GitHub".to_string()
@@ -107,12 +110,57 @@ impl Updates {
             .to_string();
         let current = app.package_info().version.to_string();
         if version.is_empty() || version_num(&version) <= version_num(&current) {
+            *self.pending.lock().unwrap() = None;
             self.send(
                 app,
                 json!({ "state": "none", "checkedAt": crate::clips::now_ms() }),
             );
             return Ok(());
         }
+        *self.pending.lock().unwrap() = Some(version.clone());
+        let notes = info.get("notes").cloned().unwrap_or(json!(""));
+        self.send(
+            app,
+            json!({
+                "state": "available",
+                "version": version,
+                "notes": notes,
+                "checkedAt": crate::clips::now_ms(),
+            }),
+        );
+        Ok(())
+    }
+
+    /// Скачивание APK — только по запросу пользователя.
+    pub async fn download(self: &Arc<Self>, app: &AppHandle) -> Value {
+        {
+            let mut busy = self.busy.lock().unwrap();
+            if *busy {
+                return self.state(app);
+            }
+            *busy = true;
+        }
+        if let Err(msg) = self.run_download(app).await {
+            self.send(app, json!({ "state": "error", "message": msg }));
+        }
+        *self.busy.lock().unwrap() = false;
+        self.state(app)
+    }
+
+    async fn run_download(&self, app: &AppHandle) -> Result<(), String> {
+        let net = |e: reqwest::Error| {
+            if e.is_connect() || e.is_timeout() {
+                "Нет связи с GitHub".to_string()
+            } else {
+                "Не удалось скачать обновление".to_string()
+            }
+        };
+        let version = self
+            .pending
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| "Обновление не найдено — проверьте ещё раз".to_string())?;
         // APK качаем во временную папку приложения
         let dir = app
             .path()
@@ -150,10 +198,9 @@ impl Updates {
         }
         std::fs::write(&path, &buf).map_err(|e| e.to_string())?;
         *self.ready.lock().unwrap() = Some(path);
-        let notes = info.get("notes").cloned().unwrap_or(json!(""));
         self.send(
             app,
-            json!({ "state": "ready", "version": version, "notes": notes }),
+            json!({ "state": "ready", "version": version, "notes": json!("") }),
         );
         Ok(())
     }

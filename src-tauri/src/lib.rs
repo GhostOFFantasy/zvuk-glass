@@ -122,6 +122,19 @@ fn err(code: &str, msg: impl Into<String>) -> ApiError {
     ApiError::new(code, msg)
 }
 
+/// Метка главного окна приложения.
+const MAIN_LABEL: &str = "main";
+
+/// Команды приложения по умолчанию доступны любому вебвью, а встроенное окно входа грузит чужой сайт.
+/// Поэтому всё, что трогает аккаунт, токен, ключи, настройки, файлы, буфер и обновление, принимаем только от главного окна.
+fn main_only(label: &str) -> bool {
+    label == MAIN_LABEL
+}
+
+fn forbidden() -> ApiError {
+    err("FORBIDDEN", "Команда доступна только главному окну приложения")
+}
+
 // ---------- Вход ----------
 async fn init_auth(app: &App) {
     if app.args.login_preview {
@@ -205,12 +218,22 @@ async fn authenticate_token(app: &App, token: String) -> Result<Value, ApiError>
 }
 
 #[tauri::command]
-async fn auth_token(app: S<'_>, token: String) -> Result<Value, ApiError> {
+async fn auth_token(
+    app: S<'_>,
+    webview: tauri::Webview,
+    token: String,
+) -> Result<Value, ApiError> {
+    if !main_only(webview.label()) {
+        return Err(forbidden());
+    }
     authenticate_token(&app, token).await
 }
 
 #[tauri::command]
-fn auth_logout(app: S<'_>, handle: AppHandle) -> Value {
+fn auth_logout(app: S<'_>, handle: AppHandle, webview: tauri::Webview) -> Value {
+    if !main_only(webview.label()) {
+        return Value::Null;
+    }
     auth_webview::logout(&handle, &app);
     app.client.set_token(None);
     *app.profile.lock().unwrap() = None;
@@ -220,7 +243,16 @@ fn auth_logout(app: S<'_>, handle: AppHandle) -> Value {
 
 // ---------- API Zvuk ----------
 #[tauri::command]
-async fn zvuk_call(app: S<'_>, method: String, args: Vec<Value>) -> Result<Value, ApiError> {
+async fn zvuk_call(
+    app: S<'_>,
+    webview: tauri::Webview,
+    method: String,
+    args: Vec<Value>,
+) -> Result<Value, ApiError> {
+    // Чужой странице нельзя ходить в аккаунт с токеном пользователя.
+    if !main_only(webview.label()) {
+        return Err(forbidden());
+    }
     let mut r = app.client.call(&method, &args).await?;
     // Поток идёт через свой протокол: так Web Audio может его анализировать
     if method == "getStream" {
@@ -470,7 +502,10 @@ fn settings_get(app: S<'_>) -> Value {
 }
 
 #[tauri::command]
-fn settings_set(app: S<'_>, patch: Value) -> bool {
+fn settings_set(app: S<'_>, webview: tauri::Webview, patch: Value) -> bool {
+    if !main_only(webview.label()) {
+        return false;
+    }
     if let Some(o) = patch.as_object() {
         app.store.update(|d| {
             for k in store::PUBLIC_KEYS {
@@ -492,6 +527,9 @@ async fn media_pick(
     key: String,
     kind: String,
 ) -> Result<Value, ApiError> {
+    if !main_only(window.label()) {
+        return Err(forbidden());
+    }
     if !media::MEDIA_KEYS.contains(&key.as_str()) {
         return Err(err("BAD_KEY", "bad key"));
     }
@@ -525,7 +563,10 @@ async fn media_pick(
 }
 
 #[tauri::command]
-fn media_clear(app: S<'_>, key: String) -> bool {
+fn media_clear(app: S<'_>, webview: tauri::Webview, key: String) -> bool {
+    if !main_only(webview.label()) {
+        return false;
+    }
     if media::MEDIA_KEYS.contains(&key.as_str()) {
         media::drop_media(&app.store, &key);
     }
@@ -637,7 +678,11 @@ fn set_zoom(handle: AppHandle, factor: f64) {
 
 #[tauri::command]
 #[allow(unused_variables)]
-fn clipboard_write(handle: AppHandle, text: String) -> bool {
+fn clipboard_write(handle: AppHandle, webview: tauri::Webview, text: String) -> bool {
+    // Чужая страница не должна подменять буфер обмена.
+    if !main_only(webview.label()) {
+        return false;
+    }
     #[cfg(windows)]
     return arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
@@ -652,7 +697,11 @@ fn clipboard_write(handle: AppHandle, text: String) -> bool {
 /// Буфер обмена читается только по кнопке «Вставить» на экране входа.
 #[tauri::command]
 #[allow(unused_variables)]
-fn clipboard_read(app: S<'_>, handle: AppHandle) -> String {
+fn clipboard_read(app: S<'_>, handle: AppHandle, webview: tauri::Webview) -> String {
+    // В буфере может лежать только что вставленный токен — читать его можно только из главного окна.
+    if !main_only(webview.label()) {
+        return String::new();
+    }
     if app.profile.lock().unwrap().is_some() {
         return String::new();
     }
@@ -704,7 +753,14 @@ fn yt_state(app: S<'_>) -> Value {
 }
 
 #[tauri::command]
-async fn yt_set_key(app: S<'_>, key: String) -> Result<bool, ApiError> {
+async fn yt_set_key(
+    app: S<'_>,
+    webview: tauri::Webview,
+    key: String,
+) -> Result<bool, ApiError> {
+    if !main_only(webview.label()) {
+        return Err(forbidden());
+    }
     let key = key.trim().to_string();
     if key.len() < 20
         || !key
@@ -721,7 +777,10 @@ async fn yt_set_key(app: S<'_>, key: String) -> Result<bool, ApiError> {
 }
 
 #[tauri::command]
-fn yt_clear_key(app: S<'_>) -> bool {
+fn yt_clear_key(app: S<'_>, webview: tauri::Webview) -> bool {
+    if !main_only(webview.label()) {
+        return false;
+    }
     let _ = app.store.write_secret("ytKey", None);
     true
 }
@@ -872,8 +931,29 @@ async fn update_check(app: S<'_>, handle: AppHandle) -> Result<Value, ApiError> 
     Ok(app.updates.check(&handle).await)
 }
 
+/// Скачивание найденного обновления — только по явному запросу пользователя.
+/// Сама проверка метаданных идёт автоматически, а установщик (десятки мегабайт) — нет.
 #[tauri::command]
-fn update_install(app: S<'_>, handle: AppHandle) -> bool {
+fn update_download(app: S<'_>, handle: AppHandle, webview: tauri::Webview) -> bool {
+    if !main_only(webview.label()) {
+        return false;
+    }
+    if app.args.portable || app.args.account_test.is_some() {
+        return false;
+    }
+    let u = app.updates.clone();
+    // скачивание идёт в фоне, прогресс приходит событиями update:status
+    tauri::async_runtime::spawn(async move {
+        u.download(&handle).await;
+    });
+    true
+}
+
+#[tauri::command]
+fn update_install(app: S<'_>, handle: AppHandle, webview: tauri::Webview) -> bool {
+    if !main_only(webview.label()) {
+        return false;
+    }
     if !app.updates.has_ready() || app.updates.test || app.args.account_test.is_some() {
         return false;
     }
@@ -984,6 +1064,10 @@ fn debug_resize(app: S<'_>, handle: AppHandle, width: f64, height: f64) {
 /// base64). По ней интерфейс подбирает светлый или тёмный цвет над клипом. Кадр никуда не уходит и не сохраняется.
 #[tauri::command]
 async fn ui_probe(window: WebviewWindow, width: u32) -> Option<Value> {
+    // Кадр окна отдаём только главному окну.
+    if !main_only(window.label()) {
+        return None;
+    }
     use base64::Engine;
     let jpeg = winx::capture_jpeg(&window).await.ok()??;
     let w = width.clamp(32, 640);
@@ -1508,6 +1592,7 @@ pub fn run() {
             sync_device,
             update_state,
             update_check,
+            update_download,
             update_install,
             screenshot_ready,
             debug_log,
@@ -1593,7 +1678,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::external_ok;
+    use super::{external_ok, main_only};
 
     #[test]
     fn telegram_channel_is_allowed_without_opening_lookalikes() {
@@ -1610,27 +1695,89 @@ mod tests {
     }
 
     #[test]
-    fn installer_reuses_the_existing_directory_before_copying_files() {
+    fn installer_picks_the_newest_installation_and_retires_the_other() {
         let hooks = include_str!("../installer-hooks.nsh");
         let pre = hooks
             .split("!macro NSIS_HOOK_PREINSTALL")
             .nth(1)
             .and_then(|part| part.split("!macroend").next())
             .expect("preinstall hook");
-        for key in ["Zvuk Nova", "Zvuk Glass"] {
-            assert!(pre.contains(&format!("Uninstall\\{key}")));
+        // обе записи читаются до выбора папки, вместе с версией
+        for name in ["\"Zvuk Nova\"", "\"Zvuk Glass\""] {
+            assert!(pre.contains(&format!("ZG_READ_ENTRY {name}")));
         }
+        assert!(hooks.contains("Uninstall\\${name}"));
+        assert!(hooks.contains("\"DisplayVersion\""));
         assert!(pre.contains("FileExists} \"$R0\\zvuk-glass.exe\""));
+        // папка выбирается по версии — так же, как installed_copy() в Rust
+        assert!(pre.contains("ZG_VER_KEY $ZG_NOVA_KEY $ZG_NOVA_VER"));
+        assert!(pre.contains("${If} $ZG_NOVA_KEY >= $ZG_GLASS_KEY"));
         let apply_path = pre.find("StrCpy $INSTDIR $R9").expect("selected path");
         assert!(pre[apply_path..].contains("SetOutPath $INSTDIR"));
-        assert!(pre[apply_path..].contains("RMDir \"$ZG_DEFAULT_DIR\""));
+        // до копирования файлов ничего не удаляется
+        assert!(!pre[apply_path..].contains("RMDir \"$ZG_DEFAULT_DIR\""));
 
         let post = hooks
             .split("!macro NSIS_HOOK_POSTINSTALL")
             .nth(1)
             .and_then(|part| part.split("!macroend").next())
             .expect("postinstall hook");
-        assert!(post.contains("$ZG_MIGRATED_OLD == \"1\""));
+        // вторая установка: запись убираем, ярлыки перенаправляем, папку не трогаем
         assert!(post.contains("Uninstall\\Zvuk Glass"));
+        assert!(post.contains("ZG_REPOINT_SHORTCUTS $ZG_RETIRE_DIR"));
+        assert!(!post.contains("RMDir /r \"$ZG_RETIRE_DIR\""));
+        // пустой каталог нового имени убирается только после установки
+        assert!(post.contains("RMDir \"$ZG_DEFAULT_DIR\""));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn login_window_stays_on_zvuk_hosts() {
+        use crate::auth_webview::allowed_url;
+        let url = |s: &str| s.parse::<url::Url>().expect("url");
+        assert!(allowed_url(&url("https://zvuk.com/")));
+        assert!(allowed_url(&url("https://id.zvuk.com/?redirect_url=x")));
+        assert!(allowed_url(&url("https://cdn.zvooq.com/a")));
+        assert!(allowed_url(&url("about:blank")));
+        assert!(!allowed_url(&url("https://evilzvuk.com/")));
+        assert!(!allowed_url(&url("https://zvuk.com.evil.example/")));
+        assert!(!allowed_url(&url("http://zvuk.com/")));
+        assert!(!allowed_url(&url("https://example.com/")));
+    }
+
+    #[test]
+    fn sensitive_commands_only_accept_the_main_window() {
+        assert!(main_only("main"));
+        assert!(!main_only("zvuk-auth"));
+        // Каждая команда, которая трогает аккаунт, файлы, буфер, кадр окна или обновление,
+        // обязана проверять метку: иначе её вызовет страница во встроенном окне входа.
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
+            .expect("исходник lib.rs")
+            .replace("\r\n", "\n");
+        for name in [
+            "auth_token",
+            "auth_logout",
+            "settings_set",
+            "media_pick",
+            "media_clear",
+            "clipboard_read",
+            "clipboard_write",
+            "yt_set_key",
+            "yt_clear_key",
+            "zvuk_call",
+            "ui_probe",
+            "update_install",
+            "update_download",
+        ] {
+            let start = src
+                .find(&format!("fn {name}("))
+                .unwrap_or_else(|| panic!("команда {name} не найдена"));
+            let rest = &src[start..];
+            let end = rest.find("\n}\n").unwrap_or(rest.len());
+            assert!(
+                rest[..end].contains("main_only("),
+                "команда {name} не проверяет метку окна"
+            );
+        }
     }
 }

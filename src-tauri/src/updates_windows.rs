@@ -1,6 +1,7 @@
 //! Обновления «по воздуху» через GitHub Releases (tauri-plugin-updater, подпись minisign).
-//! При запуске и каждые 4 часа проверяем релиз, тихо скачиваем его и ставим при выходе
-//! или сразу — по кнопке «Перезапустить».
+//! При запуске и каждые 4 часа только проверяем релиз (метаданные, килобайты). Сам установщик
+//! скачивается лишь по запросу пользователя: иначе каждая проверка утягивала бы десятки мегабайт.
+//! Скачанное ставим при выходе или сразу — по кнопке «Перезапустить».
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,6 +16,8 @@ const EVERY: Duration = Duration::from_secs(4 * 3600);
 pub struct Updates {
     status: Mutex<Value>,
     ready: Mutex<Option<(Update, Vec<u8>)>>,
+    /// Найденное, но ещё не скачанное обновление.
+    pending: Mutex<Option<Update>>,
     busy: Mutex<bool>,
     pub test: bool,
 }
@@ -28,6 +31,7 @@ impl Updates {
         Self {
             status: Mutex::new(json!({ "state": "idle" })),
             ready: Mutex::new(None),
+            pending: Mutex::new(None),
             busy: Mutex::new(false),
             test,
         }
@@ -65,13 +69,13 @@ impl Updates {
                 .as_str()
                 .unwrap_or("")
                 .to_string();
-            if *busy || st == "ready" {
+            if *busy || st == "ready" || st == "downloading" {
                 return self.state(app);
             }
             *busy = true;
         }
         self.send(app, json!({ "state": "checking" }));
-        let result = self.run(app).await;
+        let result = self.run_check(app).await;
         if let Err(msg) = result {
             self.send(app, json!({ "state": "error", "message": msg }));
         }
@@ -79,19 +83,63 @@ impl Updates {
         self.state(app)
     }
 
-    async fn run(self: &Arc<Self>, app: &AppHandle) -> Result<(), String> {
+    /// Только проверка: читаем метаданные релиза и запоминаем найденное обновление.
+    async fn run_check(self: &Arc<Self>, app: &AppHandle) -> Result<(), String> {
         let updater = app.updater().map_err(|e| friendly(&e.to_string()))?;
         let Some(update) = updater
             .check()
             .await
             .map_err(|e| friendly(&e.to_string()))?
         else {
+            *self.pending.lock().unwrap() = None;
             self.send(
                 app,
                 json!({ "state": "none", "checkedAt": crate::clips::now_ms() }),
             );
             return Ok(());
         };
+        let version = update.version.clone();
+        let notes = update.body.clone().unwrap_or_default();
+        *self.pending.lock().unwrap() = Some(update);
+        self.send(
+            app,
+            json!({
+                "state": "available",
+                "version": version,
+                "notes": notes,
+                "checkedAt": crate::clips::now_ms(),
+            }),
+        );
+        Ok(())
+    }
+
+    /// Скачивание установщика — только по запросу пользователя.
+    pub async fn download(self: &Arc<Self>, app: &AppHandle) -> Value {
+        if !packaged() {
+            self.send(app, json!({ "state": "dev" }));
+            return self.state(app);
+        }
+        {
+            let mut busy = self.busy.lock().unwrap();
+            if *busy {
+                return self.state(app);
+            }
+            *busy = true;
+        }
+        if let Err(msg) = self.run_download(app).await {
+            self.send(app, json!({ "state": "error", "message": msg }));
+        }
+        *self.busy.lock().unwrap() = false;
+        self.state(app)
+    }
+
+    async fn run_download(self: &Arc<Self>, app: &AppHandle) -> Result<(), String> {
+        let update = self
+            .pending
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| "Обновление не найдено — проверьте ещё раз".to_string())?;
         let version = update.version.clone();
         self.send(
             app,
