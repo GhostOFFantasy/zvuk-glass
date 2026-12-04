@@ -152,6 +152,8 @@
     Viz.hidden = Boolean(v);
     if (!Viz.hidden) start();
   };
+  // Вкладка ушла в фон — кадр не рисуем; вернулась — цикл снова жив
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); });
   function start() {
     if (nap) {
       clearTimeout(nap);
@@ -199,7 +201,7 @@
 
   function loop() {
     raf = 0;
-    if (!handles.size || Viz.hidden) { nextTickAt = 0; return; }
+    if (!handles.size || Viz.hidden || document.hidden) { nextTickAt = 0; return; }
     const tickNow = performance.now();
     if (nextTickAt && tickNow + .35 < nextTickAt) {
       raf = requestAnimationFrame(loop);
@@ -216,7 +218,7 @@
         observedCanvases.delete(h.canvas);
       }
     }
-    if (!handles.size || Viz.hidden) { nextTickAt = 0; return; }
+    if (!handles.size || Viz.hidden || document.hidden) { nextTickAt = 0; return; }
     const live = AudioFX.ready && !Player.audio.paused;
     quiet = live || Viz.level > 0.002 || Viz.beat > 0.01 ? 0 : quiet + 1;
     if (quiet > 90) {

@@ -68,13 +68,28 @@
       });
       audio.addEventListener('waiting', () => this.emit('buffering', true));
       audio.addEventListener('canplay', () => this.emit('buffering', false));
-      audio.addEventListener('timeupdate', () => this._time());
-      audio.addEventListener('progress', () => this._time());
-      audio.addEventListener('durationchange', () => this._time());
+      // Три события подряд бьют в одну и ту же работу — сводим их в один кадр
+      const scheduleTime = () => {
+        if (this._timeRaf) return;
+        this._timeRaf = requestAnimationFrame(() => { this._timeRaf = 0; this._time(); });
+      };
+      audio.addEventListener('timeupdate', scheduleTime);
+      audio.addEventListener('progress', scheduleTime);
+      audio.addEventListener('durationchange', scheduleTime);
       audio.addEventListener('ended', () => this._ended());
       audio.addEventListener('error', () => this._error());
       this._setupMediaSession();
-      setInterval(() => this.save(), 10000);
+      // Запись в localStorage синхронная, а JSON на 300 треков — десятки килобайт.
+      // Очередь сохраняем сразу после структурных изменений, а позицию — раз в минуту.
+      let lastStruct = '';
+      const structKey = () => `${this._sourceSeq}|${this.index}|${this.queue.length}|${this.queue[0]?.id ?? ''}|${this.queue[this.queue.length - 1]?.id ?? ''}|${this.shuffle}|${this.repeat}`;
+      setInterval(() => {
+        const key = structKey();
+        if (key === lastStruct) return;
+        lastStruct = key;
+        this.save();
+      }, 10000);
+      setInterval(() => this.save(), 60000);
       window.addEventListener('beforeunload', () => this.save());
     },
 
@@ -230,6 +245,13 @@
       }
       if (token !== this._loadToken) return;
       this._prefetch.delete(t.id);
+      if (!s || !s.url) {
+        // потока нет: не ставим audio.src = undefined и не крутим бесконечные повторы
+        this._failStreak++;
+        toast(`«${t.title}» недоступен: поток не получен`, { error: true });
+        if (autoplay && this._failStreak < 5 && i < this.queue.length - 1) setTimeout(() => token === this._loadToken && this._load(i + 1, true), 700);
+        return;
+      }
       this.stream = s;
       this.emit('stream', s);
       if (s.preview && !this._previewWarned) {
@@ -424,6 +446,7 @@
         try {
           const s = await window.zvuk.call('getStream', t.id, this.quality);
           if (t !== this.current) return;
+          if (!s || !s.url) throw new Error('поток не получен');
           this.stream = s;
           audio.src = s.url;
           audio.addEventListener('loadedmetadata', () => (audio.currentTime = pos), { once: true });

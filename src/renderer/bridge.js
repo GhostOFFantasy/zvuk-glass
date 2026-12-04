@@ -53,10 +53,12 @@
   };
   // Вызов, который не бросает исключение, а возвращает { ok, data | error } — как ipc в Electron-версии
   const wrapped = (cmd, args) =>
-    invoke(cmd, args).then(
-      (data) => ({ ok: true, data }),
-      (e) => ({ ok: false, error: { code: (e && e.code) || 'ERROR', message: (e && e.message) || String(e) } })
-    );
+    Promise.resolve()
+      .then(() => invoke(cmd, args))
+      .then(
+        (data) => ({ ok: true, data }),
+        (e) => ({ ok: false, error: { code: (e && e.code) || 'ERROR', message: (e && e.message) || String(e) } })
+      );
 
   async function call(method, ...args) {
     try {
@@ -79,7 +81,7 @@
     auth: {
       state: () => invoke('auth_state'),
       withToken: (token) => wrapped('auth_token', { token: String(token || '') }),
-      logout: () => invoke('auth_logout'),
+      logout: () => wrapped('auth_logout'),
       startEmbedded: () => wrapped('auth_embedded_start'),
       stopEmbedded: () => wrapped('auth_embedded_stop'),
       reloadEmbedded: () => wrapped('auth_embedded_reload'),
@@ -159,6 +161,7 @@
     update: {
       state: () => invoke('update_state'),
       check: () => invoke('update_check'),
+      download: () => invoke('update_download'),
       install: () => invoke('update_install'),
       onStatus: (fn) => listen('update:status', (e) => fn(e.payload)),
     },

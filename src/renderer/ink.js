@@ -2,7 +2,9 @@
 /* Контрастный текст над клипом: целая заливка и обводка, без карт цвета и «наливания».
    Один захват WebView2 обслуживает все элементы. Кадр не сохраняется и никуда не отправляется. */
 (function () {
-  const PERIOD = 140;
+  // Видео на экране меняется каждый кадр — следим чаще; на неподвижной картинке хватает редких замеров.
+  const PERIOD_VIDEO = 140;
+  const PERIOD_STATIC = 600;
   const WIDTH = 512;
   const PAD = 11;
   const HISTORY = 5;
@@ -17,6 +19,7 @@
   const stats = { frames: 0, frameMs: 0 };
   const hist = new Uint16Array(32);
   let timer = 0;
+  let running = false;
   let busy = false;
   let raf = 0;
   let epoch = 0;
@@ -101,12 +104,18 @@
     return base;
   }
 
+  /** Два буфера поочерёдно: кадр не аллоцирует память заново, а параллельный замер не затирает чужой. */
+  const buffers = [new Uint8Array(0), new Uint8Array(0)];
+  let bufIdx = 0;
+
   async function frame() {
     const started = performance.now();
     const r = await window.zvuk.ui.probe(WIDTH);
     if (!r || !r.data) return null;
     const bin = atob(r.data);
-    const px = new Uint8Array(bin.length);
+    bufIdx ^= 1;
+    let px = buffers[bufIdx];
+    if (px.length !== bin.length) px = buffers[bufIdx] = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) px[i] = bin.charCodeAt(i);
     stats.frames++;
     stats.frameMs = stats.frameMs * 0.9 + (performance.now() - started) * 0.1;
@@ -251,17 +260,41 @@
     for (const el of [...live.keys()]) reset(el);
   }
 
+  /** Играет ли видео, на фоне которого стоит текст. */
+  function videoPlays() {
+    const v = document.querySelector('.clip-box.clip-on video, .vz-media video');
+    return Boolean(v && !v.paused && !v.ended);
+  }
+
+  function period() {
+    return videoPlays() ? PERIOD_VIDEO : PERIOD_STATIC;
+  }
+
+  /** Самопереставляющийся таймер: следующий замер ждёт конца текущего и берёт период по ситуации. */
+  function tick() {
+    timer = 0;
+    if (!running) return;
+    measure().catch(() => {}).finally(() => {
+      if (!running) return;
+      if (!enabled()) {
+        running = false;
+        return;
+      }
+      timer = setTimeout(tick, period());
+    });
+  }
+
   const Ink = {
     start() {
-      if (!enabled()) return;
-      if (!timer) {
-        epoch++;
-        timer = setInterval(measure, PERIOD);
-        measure();
-      }
+      if (!enabled() || running) return;
+      running = true;
+      epoch++;
+      measure();
+      if (!timer) timer = setTimeout(tick, period());
     },
     stop() {
-      clearInterval(timer);
+      running = false;
+      clearTimeout(timer);
       timer = 0;
       epoch++;
       busy = false;
@@ -291,7 +324,7 @@
       return [...live].map(([el, st]) => ({ el, ink: st.ink, target: st.target, luma: +(el.dataset.luma || 0), text: el.classList.contains('ink-text'), votes: st.votes }));
     },
     get stats() {
-      return { ...stats, period: PERIOD, width: WIDTH, active: live.size };
+      return { ...stats, period: period(), width: WIDTH, active: live.size };
     },
   };
   window.Ink = Ink;

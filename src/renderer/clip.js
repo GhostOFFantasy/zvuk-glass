@@ -445,11 +445,13 @@
       const r = await window.zvuk.yt.find(trackInfo(t), force);
       if (seq !== this._seq) return;
       clearTimeout(this._retryTimer);
-      if (!r.ok) {
+      if (!r || !r.ok) {
+        // ошибки может не быть вовсе: тогда показываем общее сообщение и не падаем
+        const err = (r && r.error) || {};
         this.status = 'error';
-        this.message = r.error.message;
+        this.message = err.message || 'Не удалось найти клип';
         // сеть ещё не поднялась (например, сразу после включения компьютера) — пробуем снова с растущей паузой
-        const code = r.error && r.error.code;
+        const code = err.code;
         if (!['QUOTA', 'BAD_KEY', 'API_DISABLED'].includes(code) && mounts.size) {
           const tid = this.trackId;
           this._retries = (this._retries || 0) + 1;

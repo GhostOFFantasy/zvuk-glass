@@ -86,6 +86,12 @@
     }
   }
 
+  // Ближние карточки кольца показываются крупно, дальние — втрое меньше:
+  // 600px во всех слотах давали около 19 МБ декодированной памяти.
+  function coverSize(i) {
+    return Math.abs(ringOffset(i)) <= 2 ? 600 : 240;
+  }
+
   function build(i, t) {
     const el = document.createElement('div');
     el.className = 'cf-item';
@@ -95,8 +101,10 @@
     el.dataset.artists = artistsText(t.artists);
     el.setAttribute('role', 'button');
     el.tabIndex = 0;
+    const size = coverSize(i);
+    el.dataset.size = String(size);
     el.innerHTML = `<div class="cf-card"><div class="cf-tilt"><div class="cf-art">
-        <img src="${esc(cover(t, 600))}" alt="" draggable="false">
+        <img src="${esc(cover(t, size))}" alt="" draggable="false" decoding="async">
         <div class="cf-dim"></div><div class="cf-shine"></div>
         </div></div><div class="cf-label"><span class="tag"></span><span class="ttl">${esc(t.title)}</span><small>${esc(artistsText(t.artists))}</small><span class="go">${icon('play')}</span></div></div>`;
     el._card = el.firstChild;
@@ -223,7 +231,16 @@
         }
         el.style.opacity = 0;
         added.push(el);
-      } else place(el);
+      } else {
+        place(el);
+        // Карточка подъехала к центру или уехала от него — обложка нужного размера
+        const size = coverSize(i);
+        if (el.dataset.size !== String(size)) {
+          const img = el.querySelector('img');
+          if (img) img.src = cover(q[i], size);
+          el.dataset.size = String(size);
+        }
+      }
     }
     if (!classic && layout.size) flow.style.setProperty('--ring-width', `${(ringRadius(layout.size) * 2).toFixed(1)}px`);
     if (added.length) flow.getBoundingClientRect(); // один расчёт раскладки для всей новой группы

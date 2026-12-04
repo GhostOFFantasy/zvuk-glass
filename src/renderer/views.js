@@ -254,8 +254,8 @@
     const vh = window.innerHeight;
     const images = [...root.querySelectorAll('img[loading="lazy"]')].filter((img) => {
       const r = img.getBoundingClientRect();
-      return r.bottom > -vh * 0.5 && r.top < vh * 2;
-    }).slice(0, 24);
+      return r.bottom > 0 && r.top < vh * 1.1;
+    }).slice(0, 8);
     let at = 0;
     const step = () => {
       if (token !== imageWarmToken || !root.isConnected) return;
@@ -1029,7 +1029,8 @@
       const matched = tokens.length ? tracks.filter((track) => tokens.every((token) => searchText(track).includes(token))) : tracks.slice();
       replaceListTracks(root, list, matched, tokens.length ? 'Ничего не найдено. Попробуйте другое название или исполнителя.' : '');
     };
-    filter.addEventListener('input', applyFilter);
+    // Пересборка списка с FLIP-анимацией на каждую клавишу — дорого; ждём паузу в наборе
+    filter.addEventListener('input', debounce(applyFilter, 180));
     const fixture = [
       ['God Is A Weapon', 'Falling In Reverse', 'Popular Monster'],
       ['GPT', 'Элджей, ANIKV', 'COMPLEX полноценности'],
@@ -1675,24 +1676,39 @@
           if (ytBusy) return;
           const button = form.querySelector('[type="submit"]');
           const error = form.querySelector('#ytError');
+          // Кнопка и флаг занятости возвращаются в любом случае: сбой проверки не должен
+          // оставлять форму заблокированной навсегда.
+          const restore = () => {
+            ytBusy = false;
+            if (!form.isConnected) return;
+            form.setAttribute('aria-busy', 'false');
+            button.disabled = false;
+            button.textContent = 'Проверить и подключить';
+          };
           ytBusy = true;
           form.setAttribute('aria-busy', 'true');
           button.disabled = true;
           button.textContent = 'Проверяем…';
           error.classList.add('hidden');
-          const r = await window.zvuk.yt.setKey(input.value);
-          if (r.ok) {
+          let r = null;
+          try {
+            r = await window.zvuk.yt.setKey(input.value);
+          } catch (err) {
+            r = { ok: false, error: { message: (err && err.message) || String(err) } };
+          }
+          if (r && r.ok) {
             ytBusy = false;
             toast('YouTube подключён', { iconName: 'check' });
-            await renderYt();
+            try {
+              await renderYt();
+            } catch (err) {
+              console.warn(err);
+              restore();
+            }
             return;
           }
-          ytBusy = false;
-          if (!form.isConnected) return;
-          form.setAttribute('aria-busy', 'false');
-          button.disabled = false;
-          button.textContent = 'Проверить и подключить';
-          error.textContent = r.error.message;
+          restore();
+          error.textContent = (r && r.error && r.error.message) || 'Не удалось проверить ключ — попробуйте ещё раз';
           error.classList.remove('hidden');
           input.focus();
         });
@@ -1754,6 +1770,8 @@
       if (st.portable) line = 'Переносная тестовая копия — обновления и установка отключены';
       else if (st.packaged === false) line = 'Версия для разработки — обновления работают в установленном приложении';
       else if (st.state === 'checking') (line = 'Проверяем обновления…'), (ctrl = `<button class="btn small" disabled>${icon('refresh')}Проверка…</button>`);
+      else if (st.state === 'available')
+        (line = `Доступна версия ${esc(st.version || '')} — скачивание только по вашему запросу`), (ctrl = btn('download', 'Скачать обновление', 'refresh', true));
       else if (st.state === 'downloading') line = `Скачивается версия ${esc(st.version || '')}${st.percent ? ` — ${st.percent}%` : '…'}`;
       else if (st.state === 'ready')
         (line = window.ZG_MOBILE ? `Версия ${esc(st.version)} скачана — установку подтвердит Android` : `Версия ${esc(st.version)} скачана и установится при выходе`),
@@ -1770,6 +1788,7 @@
       const b = e.target.closest('[data-updact]');
       if (!b) return;
       if (b.dataset.updact === 'install') App.installUpdate();
+      else if (b.dataset.updact === 'download') App.downloadUpdate();
       else if (b.dataset.updact === 'news') App.whatsNew(true);
       else App.checkUpdates();
     });
