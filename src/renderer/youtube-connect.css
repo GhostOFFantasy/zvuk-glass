@@ -1,0 +1,152 @@
+/* Подключение YouTube: короткий сценарий с личным ключом и понятным статусом. */
+#ytCard {
+  scroll-margin: 24px;
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+#ytCard.is-targeted {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent), 0 0 0 5px color-mix(in srgb, var(--accent) 7%, transparent) !important;
+}
+.yt-connection-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+}
+.yt-service-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 14px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, rgba(255,255,255,.025));
+}
+.yt-service-icon .i,
+.yt-service-icon svg { width: 21px; height: 21px; }
+.yt-connection-title { min-width: 0; }
+.yt-connection-title h3 { margin: 0; font-size: 17px; }
+.yt-connection-title p { margin: 4px 0 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.yt-state-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: var(--text-3);
+  background: rgba(255,255,255,.045);
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.yt-state-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .65; }
+.yt-state-badge.connected { color: var(--orbit-mint, #ace8d0); background: color-mix(in srgb, var(--orbit-mint, #ace8d0) 9%, transparent); }
+.yt-guide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 18px;
+}
+.yt-guide-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 86px;
+  padding: 13px;
+  border: 1px solid rgba(255,255,255,.075);
+  border-radius: 14px;
+  color: var(--text-2);
+  background: rgba(255,255,255,.025);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.yt-guide-step:hover { border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 6%, rgba(255,255,255,.025)); transform: translateY(-1px); }
+.yt-step-num {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  font-size: 12px;
+  font-weight: 750;
+  flex: none;
+}
+.yt-step-copy { min-width: 0; }
+.yt-step-copy b, .yt-step-copy small { display: block; }
+.yt-step-copy b { color: var(--text); font-size: 12.5px; line-height: 1.3; }
+.yt-step-copy small { margin-top: 4px; color: var(--text-3); font-size: 10.5px; line-height: 1.4; }
+.yt-guide-step > .i { width: 15px; height: 15px; color: var(--text-3); }
+.yt-key-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.065); }
+.yt-key-label { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 11px; }
+.yt-key-label b, .yt-key-label small { display: block; }
+.yt-key-label b { font-size: 12.5px; line-height: 1.35; }
+.yt-key-label small { margin-top: 3px; color: var(--text-3); font-size: 10.5px; line-height: 1.4; }
+.yt-key-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.yt-key-entry .input { min-width: 0; width: 100%; }
+.yt-key-entry .btn { min-height: 40px; white-space: nowrap; }
+.yt-key-entry .btn:disabled { opacity: .6; cursor: wait; }
+.yt-form-error { margin-top: 9px; padding: 9px 11px; border-radius: 10px; color: #ffb7c0; background: rgba(255,100,120,.075); font-size: 11.5px; line-height: 1.45; }
+.yt-local-note { display: flex; align-items: flex-start; gap: 7px; margin-top: 12px; color: var(--text-3); font-size: 10.5px; line-height: 1.5; }
+.yt-local-note .i { width: 13px; height: 13px; margin-top: 1px; flex: none; }
+.yt-connected-body { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 17px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,.065); }
+.yt-connected-note { display: flex; align-items: flex-start; gap: 9px; min-width: 0; color: var(--text-2); font-size: 11.5px; line-height: 1.45; }
+.yt-connected-note > .i { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--text-3); }
+.yt-connected-note small { display: block; margin-top: 3px; color: var(--text-3); font-size: 10.5px; }
+.yt-connected-actions { display: flex; gap: 7px; flex: none; }
+.yt-disconnect:hover { color: #ffb7c0; }
+.yt-load-error { margin: 14px 0 0; color: #ffb7c0; font-size: 12px; line-height: 1.5; }
+
+/* В сцене без подключения не показываем поиск, синхронизацию и качество. */
+.vz-youtube-empty {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid rgba(255,255,255,.075);
+  border-radius: 14px;
+  background: radial-gradient(80% 130% at 0 0, color-mix(in srgb, var(--accent) 8%, transparent), transparent), rgba(255,255,255,.025);
+}
+.vz-youtube-empty-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.vz-youtube-empty-icon .i, .vz-youtube-empty-icon svg { width: 19px; height: 19px; }
+.vz-youtube-empty h3 { margin: 1px 0 0; color: var(--text); font-size: 13px; line-height: 1.3; }
+.vz-youtube-empty p { margin: 5px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.5; }
+.vz-youtube-empty .btn { grid-column: 1 / -1; width: 100%; min-height: 36px; margin-top: 2px; }
+.vz-youtube-empty.is-loading { display: flex; align-items: center; color: var(--text-3); font-size: 11.5px; }
+
+@media (max-width: 620px) {
+  .yt-guide { grid-template-columns: 1fr; }
+  .yt-guide-step { min-height: 74px; }
+  .yt-connected-body { align-items: flex-start; flex-direction: column; }
+  .yt-connected-actions { width: 100%; flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .yt-connection-head { grid-template-columns: 40px minmax(0, 1fr); }
+  .yt-service-icon { width: 40px; height: 40px; }
+  .yt-state-badge { grid-column: 2; justify-self: start; }
+  .yt-key-entry { grid-template-columns: 1fr; }
+  .yt-key-entry .btn { width: 100%; }
+}
+@media (min-width: 621px) and (max-width: 1100px) {
+  .vz-youtube-empty { grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 12px; }
+  .vz-youtube-empty-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .vz-youtube-empty p { margin-top: 3px; line-height: 1.4; }
+  .vz-youtube-empty .btn { grid-column: auto; width: auto; min-height: 34px; margin: 0; padding: 0 13px; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ytCard, .yt-guide-step { transition: none; }
+  .yt-guide-step:hover { transform: none; }
+}

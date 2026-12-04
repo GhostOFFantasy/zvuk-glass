@@ -1,0 +1,64 @@
+/* Полноэкранный вход: собственная панель приложения + изолированный сайт Zvuk. */
+body .login { position: fixed; inset: 0; z-index: 40; display: block; overflow: hidden; background: #0b0d12; -webkit-app-region: no-drag; }
+.login-browser { position: absolute; inset: 0; overflow: hidden; background: #0b0d12; }
+.login-nav { position: relative; z-index: 3; height: 76px; box-sizing: border-box; display: flex; align-items: center; gap: 24px; padding: 0 158px 0 25px; background: linear-gradient(105deg, rgba(21,25,34,.98), rgba(10,13,20,.98)); box-shadow: inset 0 -1px 0 rgba(255,255,255,.075); -webkit-app-region: drag; }
+.login-nav-brand { display: flex; align-items: center; gap: 12px; flex: none; }
+.login-nav-brand .brand-logo { width: 40px; height: 40px; border-radius: 13px; }
+.login-nav-brand > div { display: flex; flex-direction: column; gap: 3px; }
+.login-nav-brand b { font: 650 14px var(--font-display); letter-spacing: .45px; white-space: nowrap; }
+.login-nav-brand b span { color: var(--accent-2, #b9aaf8); font-weight: 500; }
+.login-nav-brand small { color: var(--text-3); font-size: 11px; }
+.login-origin { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 9px; flex: 1; color: var(--text-2); }
+.login-origin > .i { width: 16px; height: 16px; flex: none; color: #91cbb6; }
+.login-origin > .i svg { width: 16px; height: 16px; }
+.login-origin > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.login-origin b { max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: #e6ebf3; font: 550 12px var(--font-display); white-space: nowrap; }
+.login-origin small { max-width: 340px; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font-size: 10.5px; white-space: nowrap; }
+.login-origin.is-error small { color: #ffb3bc; }
+.login-nav-actions { display: flex; align-items: center; gap: 8px; flex: none; -webkit-app-region: no-drag; }
+.login-nav-actions .icon-btn { width: 36px; height: 36px; }
+.login-nav-actions .btn { white-space: nowrap; }
+.login-loading { position: absolute; inset: 76px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px; box-sizing: border-box; text-align: center; background: radial-gradient(45% 45% at 50% 42%, color-mix(in srgb, var(--accent) 10%, transparent), transparent), #0b0d12; }
+.login-loading h2 { margin: 26px 0 8px; font: 550 23px var(--font-display); letter-spacing: -.35px; }
+.login-loading p { margin: 0; max-width: 400px; color: var(--text-3); font-size: 13px; line-height: 1.6; }
+.login-loader-orbit { position: relative; width: 92px; height: 92px; }
+.login-loader-orbit i { position: absolute; inset: 3px; border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent); border-radius: 50%; transform: rotateX(64deg) rotateZ(-18deg); animation: loginOrbit 2.2s linear infinite; }
+.login-loader-orbit i::after { content: ''; position: absolute; left: 8px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: #d9f4ff; box-shadow: 0 0 18px var(--accent); }
+.login-loader-orbit span { position: absolute; inset: 22px; border-radius: 50%; background: radial-gradient(circle at 32% 27%, #d4efff, color-mix(in srgb, var(--accent) 65%, #29354d) 43%, #101728); box-shadow: 0 0 42px color-mix(in srgb, var(--accent) 24%, transparent); }
+@keyframes loginOrbit { to { transform: rotateX(64deg) rotateZ(342deg); } }
+
+body .login-manual { position: absolute; inset: 76px 0 0; display: grid; place-items: center; overflow: auto; box-sizing: border-box; padding: 28px 24px; background: radial-gradient(65% 80% at 20% 25%, color-mix(in srgb, var(--accent) 8%, transparent), transparent), #0b0d12; }
+body .login-card.manual-card { width: min(510px, calc(100vw - 48px)); max-height: none; box-sizing: border-box; display: block; padding: 30px 32px 24px; overflow: visible; border-radius: 24px; text-align: center; }
+.manual-card .brand-logo.big { width: 62px; height: 62px; margin: 0 auto 15px; border-radius: 19px; }
+.manual-card .page-kicker { justify-content: center; margin-bottom: 9px; }
+body .manual-card h1 { margin: 0 0 8px; font: 650 28px var(--font-display); letter-spacing: -.6px; }
+body .manual-card > p { margin: 0 auto 20px; max-width: 390px; line-height: 1.55; }
+.manual-card .steps { margin-top: 20px; }
+.manual-card .steps li { min-height: 62px; }
+.manual-card .manual-security { margin: 14px 0 0; font-size: 11px; line-height: 1.55; }
+.manual-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: 17px auto 0; padding: 6px 8px; border: 0; background: none; color: var(--text-3); font: 500 12px var(--font-display); cursor: pointer; }
+.manual-back:hover { color: var(--text); }
+.manual-back .i, .manual-back .i svg { width: 14px; height: 14px; }
+body .win-ctrls { z-index: 2001; }
+
+@media (max-width: 1080px) {
+  .login-nav { gap: 14px; padding-left: 19px; }
+  .login-origin { justify-content: flex-start; }
+  .login-origin small { max-width: 190px; }
+}
+@media (max-width: 900px) {
+  .login-origin small { display: none; }
+  .login-origin b { max-width: 150px; }
+  .login-nav-brand small { display: none; }
+}
+@media (max-height: 710px) {
+  body .login-manual { place-items: start center; padding-top: 18px; }
+  body .login-card.manual-card { padding-top: 23px; }
+  .manual-card .brand-logo.big { width: 50px; height: 50px; margin-bottom: 10px; }
+  .manual-card .steps { margin-top: 12px; }
+  .manual-card .steps li { min-height: 54px; padding-top: 7px; padding-bottom: 7px; }
+  .manual-card .divider { margin-top: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-loader-orbit i { animation: none; }
+}

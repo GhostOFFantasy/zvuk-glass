@@ -1484,7 +1484,7 @@
 
         <div class="set-title">Клипы с YouTube</div>
         <div class="set-card glass" id="ytCard"><div class="muted small">Загрузка…</div></div>
-        ${window.ZG_MOBILE ? '' : `<div class="set-card glass" id="clipPrefs">
+        ${window.ZG_MOBILE ? '' : `<div class="set-card glass hidden" id="clipPrefs">
           <h3>Синхронизация и читаемость</h3>
           ${row('В начало после синхронизации', 'После удачного замера запускать трек сначала. Выключите, чтобы сохранять текущую позицию.', `<button class="switch${Clip.pref('clipRestart') ? ' on' : ''}" role="switch" data-vpref="clipRestart" aria-label="В начало после синхронизации" aria-checked="${Clip.pref('clipRestart')}"></button>`)}
           ${row('Оставлять клип на экране при паузе', 'Останавливать видео вместе с треком и сохранять текущий кадр на экране. Выключено — прежний режим: клип скрывается на паузе.', `<button class="switch${Clip.pref('clipKeepPaused') ? ' on' : ''}" role="switch" data-vpref="clipKeepPaused" aria-label="Оставлять клип на экране при паузе" aria-checked="${Clip.pref('clipKeepPaused')}"></button>`)}
@@ -1615,52 +1615,117 @@
         view.querySelectorAll('.swatch').forEach((x) => x.classList.remove('on'));
       }
     });
-    // ---------- Клипы с YouTube: ключ API ----------
+    // ---------- Клипы с YouTube: простое подключение личного ключа ----------
     const ytCard = view.querySelector('#ytCard');
+    const clipPrefs = view.querySelector('#clipPrefs');
+    const focusYoutube = App.route.params?.focus === 'youtube';
+    if (focusYoutube) delete App.route.params.focus;
+    let ytRenderSeq = 0;
+    let ytBusy = false;
     const renderYt = async () => {
+      const seq = ++ytRenderSeq;
       ytCard.setAttribute('aria-busy', 'true');
-      const st = await window.zvuk.yt.state();
-      if (!ytCard.isConnected) return;
+      let st;
+      try {
+        st = await window.zvuk.yt.state();
+      } catch {
+        if (seq !== ytRenderSeq || !ytCard.isConnected) return;
+        ytCard.setAttribute('aria-busy', 'false');
+        ytCard.innerHTML = `<div class="yt-connection-head"><span class="yt-service-icon">${icon('film')}</span><div class="yt-connection-title"><h3>YouTube</h3><p>Официальные клипы на фоне визуализатора</p></div></div><p class="yt-load-error">Не удалось проверить подключение.</p><button class="btn small" data-yt="retry">Повторить</button>`;
+        if (clipPrefs) clipPrefs.classList.add('hidden');
+        return;
+      }
+      if (seq !== ytRenderSeq || !ytCard.isConnected) return;
       ytCard.setAttribute('aria-busy', 'false');
-      ytCard.innerHTML = `<h3>Официальные клипы на фоне визуализатора</h3>
-        <div class="muted small" style="margin-top:4px">В визуализаторе выберите фон «Клип» — приложение найдёт официальный клип трека на YouTube и покажет его без звука, в такт музыке.</div>
+      if (clipPrefs) clipPrefs.classList.toggle('hidden', !st.hasKey);
+      ytCard.innerHTML = `<div class="yt-connection-head">
+          <span class="yt-service-icon">${icon(st.hasKey ? 'check' : 'film')}</span>
+          <div class="yt-connection-title"><h3>YouTube</h3><p>Официальные клипы на фоне визуализатора</p></div>
+          <span class="yt-state-badge${st.hasKey ? ' connected' : ''}">${st.hasKey ? 'Подключён' : 'Не подключён'}</span>
+        </div>
         ${st.hasKey
-          ? `<div class="row"><div class="lbl">Ключ YouTube сохранён<div class="s">Хранится зашифрованным только на этом компьютере. Запомнено клипов: ${st.cached}</div></div>
-              <div class="ctrl"><button class="btn small" data-yt="cache">Забыть найденные</button><button class="btn small" data-yt="clear">${icon('trash')}Удалить ключ</button></div></div>`
-          : `<ol class="steps yt-steps">
-              <li><span class="num">1</span><div class="st"><b>Включите YouTube Data API v3</b><span>в своём проекте Google Cloud (бесплатно)</span></div><button class="btn small" data-yt="open" data-url="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Открыть</button></li>
-              <li><span class="num">2</span><div class="st"><b>Создайте ключ API</b><span>«Учётные данные» → «Создать» → «Ключ API»</span></div><button class="btn small" data-yt="open" data-url="https://console.cloud.google.com/apis/credentials">Открыть</button></li>
-              <li><span class="num">3</span><div class="st"><b>Вставьте ключ ниже</b><span>хватает примерно на 100 новых поисков в день, найденное запоминается</span></div></li>
-            </ol>
-            <form class="token-form" id="ytForm" style="margin-top:12px"><input class="input" id="ytKey" type="password" placeholder="Ключ YouTube Data API" aria-label="Ключ YouTube Data API" autocomplete="off" spellcheck="false"><button class="btn primary" type="submit">Сохранить</button></form>
-            <div class="muted small" style="margin-top:8px">Без ключа клип тоже можно показать: в визуализаторе нажмите «Ссылка» и вставьте адрес ролика.</div>`}`;
+          ? `<div class="yt-connected-body">
+              <div class="yt-connected-note">${icon('lock')}<span>Ваш личный ключ хранится зашифрованным на этом компьютере.<small>Найдено и сохранено клипов: ${Number(st.cached) || 0}</small></span></div>
+              <div class="yt-connected-actions"><button class="btn small" data-yt="cache">${icon('refresh')}Очистить кэш</button><button class="btn small yt-disconnect" data-yt="clear">Отключить</button></div>
+            </div>`
+          : `<div class="yt-guide" aria-label="Настройка в Google Cloud">
+              <button type="button" class="yt-guide-step" data-yt="open" data-url="https://console.cloud.google.com/apis/library/youtube.googleapis.com">
+                <span class="yt-step-num">1</span><span class="yt-step-copy"><b>Включите YouTube Data API</b><small>В Google Cloud выберите проект и нажмите «Включить».</small></span>${icon('external')}
+              </button>
+              <button type="button" class="yt-guide-step" data-yt="open" data-url="https://console.cloud.google.com/apis/credentials">
+                <span class="yt-step-num">2</span><span class="yt-step-copy"><b>Создайте ключ API</b><small>«Создать учётные данные» → «Ключ API».</small></span>${icon('external')}
+              </button>
+            </div>
+            <form class="yt-key-form" id="ytForm">
+              <label class="yt-key-label" for="ytKey"><span class="yt-step-num">3</span><span><b>Вставьте ключ сюда</b><small id="ytKeyHint">Он нужен только для поиска общедоступных роликов.</small></span></label>
+              <div class="yt-key-entry"><input class="input" id="ytKey" type="password" placeholder="Ключ YouTube Data API" aria-label="Ключ YouTube Data API" aria-describedby="ytKeyHint ytError" autocomplete="off" spellcheck="false" required><button class="btn primary" type="submit">Проверить и подключить</button></div>
+              <div class="yt-form-error hidden" id="ytError" role="alert"></div>
+            </form>
+            <div class="yt-local-note">${icon('lock')}<span>Ключ остаётся только на этом компьютере и хранится зашифрованным. Найденные клипы запоминаются, чтобы не тратить квоту повторно.</span></div>`}`;
       const form = ytCard.querySelector('#ytForm');
-      if (form)
+      if (form) {
+        const input = form.querySelector('#ytKey');
+        input.addEventListener('input', () => {
+          const error = form.querySelector('#ytError');
+          error.classList.add('hidden');
+          error.textContent = '';
+        });
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
-          const r = await window.zvuk.yt.setKey(ytCard.querySelector('#ytKey').value);
+          if (ytBusy) return;
+          const button = form.querySelector('[type="submit"]');
+          const error = form.querySelector('#ytError');
+          ytBusy = true;
+          form.setAttribute('aria-busy', 'true');
+          button.disabled = true;
+          button.textContent = 'Проверяем…';
+          error.classList.add('hidden');
+          const r = await window.zvuk.yt.setKey(input.value);
           if (r.ok) {
-            toast('Ключ YouTube сохранён', { iconName: 'check' });
-            renderYt();
-          } else toast(r.error.message, { error: true, ms: 5000 });
+            ytBusy = false;
+            toast('YouTube подключён', { iconName: 'check' });
+            await renderYt();
+            return;
+          }
+          ytBusy = false;
+          if (!form.isConnected) return;
+          form.setAttribute('aria-busy', 'false');
+          button.disabled = false;
+          button.textContent = 'Проверить и подключить';
+          error.textContent = r.error.message;
+          error.classList.remove('hidden');
+          input.focus();
         });
+      }
     };
     ytCard.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-yt]');
-      if (!b) return;
-      if (b.dataset.yt === 'open') window.zvuk.openZvuk(b.dataset.url);
+      if (!b || ytBusy) return;
+      if (b.dataset.yt === 'open') {
+        const opened = await window.zvuk.openZvuk(b.dataset.url);
+        if (!opened) toast('Не удалось открыть Google Cloud', { error: true });
+        return;
+      }
+      if (b.dataset.yt === 'retry') return renderYt();
       if (b.dataset.yt === 'cache') {
         await window.zvuk.yt.clearCache();
-        toast('Найденные клипы забыты — поиск будет заново', { iconName: 'refresh' });
+        toast('Кэш найденных клипов очищен', { iconName: 'refresh' });
+        await renderYt();
       }
       if (b.dataset.yt === 'clear') {
-        if (!(await modal({ title: 'Удалить ключ YouTube?', text: 'Автопоиск клипов отключится. Уже найденные клипы останутся.', okText: 'Удалить', danger: true }))) return;
+        if (!(await modal({ title: 'Отключить YouTube?', text: 'Автопоиск клипов отключится. Уже найденные клипы останутся.', okText: 'Отключить', danger: true }))) return;
         await window.zvuk.yt.clearKey();
+        toast('YouTube отключён', { iconName: 'check' });
+        await renderYt();
       }
-      renderYt();
     });
-    renderYt();
-    const clipPrefs = view.querySelector('#clipPrefs');
+    renderYt().then(() => {
+      if (!focusYoutube || !ytCard.isConnected) return;
+      ytCard.scrollIntoView({ block: 'center', behavior: Custom.s.reduceMotion ? 'auto' : 'smooth' });
+      ytCard.classList.add('is-targeted');
+      (ytCard.querySelector('#ytKey') || ytCard.querySelector('[data-yt]'))?.focus({ preventScroll: true });
+      setTimeout(() => ytCard.isConnected && ytCard.classList.remove('is-targeted'), 1800);
+    });
     if (clipPrefs) {
       const syncPrefs = () => clipPrefs.querySelectorAll('[data-vpref]').forEach((b) => {
         const on = Clip.pref(b.dataset.vpref);

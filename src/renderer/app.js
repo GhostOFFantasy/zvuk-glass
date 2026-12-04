@@ -92,12 +92,59 @@
     await window.zvuk.update.install();
   };
 
+  let embeddedAuthBusy = false;
+  function setLoginStatus(text, error = false) {
+    $('#loginStatus').textContent = text;
+    $('.login-origin').classList.toggle('is-error', error);
+  }
+  function showManualLogin(message = '') {
+    if (!SCREENSHOT && !window.ZG_MOBILE) window.zvuk.auth.stopEmbedded();
+    $('#loginBrowser').classList.add('hidden');
+    $('#loginManual').classList.remove('hidden');
+    $('#loginError').textContent = message;
+    $('#loginError').classList.toggle('hidden', !message);
+  }
+  async function openEmbeddedLogin() {
+    if (SCREENSHOT || window.ZG_MOBILE) {
+      showManualLogin();
+      return;
+    }
+    if (embeddedAuthBusy) return;
+    embeddedAuthBusy = true;
+    $('#loginManual').classList.add('hidden');
+    $('#loginBrowser').classList.remove('hidden');
+    $('#loginLoading').classList.remove('hidden');
+    $('#loginOriginHost').textContent = 'zvuk.com';
+    setLoginStatus('Открываем официальный сайт…');
+    const r = await window.zvuk.auth.startEmbedded();
+    embeddedAuthBusy = false;
+    if (!r.ok) showManualLogin(`Встроенный вход не открылся: ${r.error.message}`);
+  }
   function showLogin() {
     $('#app').classList.add('hidden');
     $('#login').classList.remove('hidden');
     Custom.setTrackTheme(null);
     hydrateIcons($('#login'));
+    if (SCREENSHOT || window.ZG_MOBILE) showManualLogin();
+    else openEmbeddedLogin();
   }
+  window.zvuk.auth.onEmbedded((event) => {
+    if (!event || !event.state) return;
+    if (event.host) $('#loginOriginHost').textContent = event.host;
+    if (event.state === 'loading') {
+      $('#loginLoading').classList.remove('hidden');
+      setLoginStatus('Загружаем официальную страницу…');
+    } else if (event.state === 'ready') {
+      $('#loginLoading').classList.add('hidden');
+      const officialZvuk = event.host === 'zvuk.com' || String(event.host || '').endsWith('.zvuk.com');
+      setLoginStatus(event.message || (officialZvuk ? 'Официальный защищённый вход' : 'Подтверждение аккаунта'), Boolean(event.message));
+    } else if (event.state === 'checking') {
+      setLoginStatus('Проверяем вход…');
+    } else if (event.state === 'success') {
+      setLoginStatus('Вход выполнен');
+      loginResult({ ok: true, data: event.session });
+    }
+  });
 
   async function loginResult(r) {
     if (r.ok) {
@@ -143,6 +190,7 @@
   async function start(st) {
     App.profile = st.profile || null;
     App.demo = Boolean(st.demo);
+    if (!window.ZG_MOBILE) window.zvuk.auth.stopEmbedded();
     $('#login').classList.add('hidden');
     $('#app').classList.remove('hidden');
     renderProfileChip();
@@ -2067,6 +2115,18 @@
       case 'open-zvuk':
         window.zvuk.openZvuk(d.url);
         break;
+      case 'login-refresh':
+        window.zvuk.auth.reloadEmbedded();
+        break;
+      case 'login-external':
+        window.zvuk.openZvuk('https://zvuk.com/');
+        break;
+      case 'login-manual':
+        showManualLogin();
+        break;
+      case 'login-embedded':
+        openEmbeddedLogin();
+        break;
       case 'paste-token':
         loginWithText(await window.zvuk.readClipboard());
         break;
@@ -2464,7 +2524,7 @@
       c.getContext('2d').drawImage(brand, 0, 0, 256, 256);
       window.zvuk.player.appIcon(c.toDataURL('image/png'));
     };
-    brand.src = 'brand.svg';
+    brand.src = 'brand.png';
   }
 
   // ======================================================================
@@ -4543,8 +4603,10 @@
         await wait(400);
       }
     } else if (extra === 'clipfeedback') {
-      // Локальная регрессия семи исправлений. YouTube здесь не подменяется и не проверяется:
-      // mock-mount нужен только для синхронных команд seekTo и setPlaybackQuality.
+      // Локальная регрессия семи исправлений. Сетевой YouTube не подменяется:
+      // состояние ключа нужно только для показа общих настроек; mock-mount — для команд плеера.
+      const ytStateForPrefs = window.zvuk.yt.state;
+      window.zvuk.yt.state = async () => ({ hasKey: true, cached: 0 });
       navigate('settings');
       await wait(650);
       const settingsStates = {};
@@ -4560,6 +4622,7 @@
         const saved = await window.zvuk.settings.get();
         settingsStates[key] = Clip.pref(key) !== before && b.getAttribute('aria-checked') === String(Clip.pref(key)) && saved.viz?.[key] === Clip.pref(key);
       }
+      window.zvuk.yt.state = ytStateForPrefs;
       const prefsOk = Object.values(settingsStates).every(Boolean);
       console.warn(`SELFTEST clipprefs settings: ${JSON.stringify(settingsStates)} pass=${prefsOk}`);
 

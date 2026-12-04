@@ -66,12 +66,24 @@
     }
   }
 
+  // Единый сигнал для настроек и открытых сцен: подключение меняется без перезапуска.
+  async function syncYoutubeConnection() {
+    try {
+      const state = await invoke('yt_state');
+      window.dispatchEvent(new CustomEvent('zg:youtube', { detail: state }));
+    } catch {}
+  }
+
   window.zvuk = {
     call,
     auth: {
       state: () => invoke('auth_state'),
       withToken: (token) => wrapped('auth_token', { token: String(token || '') }),
       logout: () => invoke('auth_logout'),
+      startEmbedded: () => wrapped('auth_embedded_start'),
+      stopEmbedded: () => wrapped('auth_embedded_stop'),
+      reloadEmbedded: () => wrapped('auth_embedded_reload'),
+      onEmbedded: (fn) => listen('auth:embedded', (e) => fn(e.payload)),
     },
     settings: {
       get: () => invoke('settings_get'),
@@ -119,11 +131,23 @@
     },
     yt: {
       state: () => invoke('yt_state'),
-      setKey: (k) => wrapped('yt_set_key', { key: String(k || '') }),
-      clearKey: () => invoke('yt_clear_key'),
+      setKey: async (k) => {
+        const result = await wrapped('yt_set_key', { key: String(k || '') });
+        if (result.ok) await syncYoutubeConnection();
+        return result;
+      },
+      clearKey: async () => {
+        const result = await invoke('yt_clear_key');
+        await syncYoutubeConnection();
+        return result;
+      },
       find: (track, force, cached) => wrapped('yt_find', { track, force: Boolean(force), cached: Boolean(cached) }),
       update: (trackId, patch) => wrapped('yt_update', { trackId, patch: patch || {} }),
-      clearCache: () => invoke('yt_clear_cache'),
+      clearCache: async () => {
+        const result = await invoke('yt_clear_cache');
+        await syncYoutubeConnection();
+        return result;
+      },
       parse: (text) => invoke('yt_parse', { text: String(text || '') }),
     },
     // автосинхронизация клипа по звуку

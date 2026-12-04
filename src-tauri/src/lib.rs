@@ -5,6 +5,9 @@
     allow(unused_imports, dead_code, unused_variables, unused_mut)
 )]
 
+#[cfg_attr(windows, path = "auth_webview_windows.rs")]
+#[cfg_attr(not(windows), path = "auth_webview_other.rs")]
+mod auth_webview;
 mod clips;
 #[cfg_attr(windows, path = "crypt_windows.rs")]
 #[cfg_attr(not(windows), path = "crypt_other.rs")]
@@ -103,6 +106,7 @@ struct App {
     client: ZvukClient,
     profile: Mutex<Option<Profile>>,
     auth_ready: watch::Receiver<bool>,
+    embedded_auth: auth_webview::EmbeddedAuth,
     clips: clips::Clips,
     sync: sync::Sync,
     lyrics: lyrics::Lyrics,
@@ -174,8 +178,7 @@ async fn auth_state(app: S<'_>) -> Result<Value, ApiError> {
     Ok(auth_json(&app))
 }
 
-#[tauri::command]
-async fn auth_token(app: S<'_>, token: String) -> Result<Value, ApiError> {
+async fn authenticate_token(app: &App, token: String) -> Result<Value, ApiError> {
     let token = token.trim().to_string();
     let ok = token.len() >= 16
         && token
@@ -188,19 +191,27 @@ async fn auth_token(app: S<'_>, token: String) -> Result<Value, ApiError> {
     if p.is_anonymous {
         return Err(err(
             "ANON",
-            "Этот токен анонимный — войдите в аккаунт на zvuk.com и скопируйте токен заново",
+            "Сессия пока гостевая — завершите вход в аккаунт на открытой странице",
         ));
     }
     app.client.set_token(Some(token.clone()));
     *app.profile.lock().unwrap() = Some(p);
     if !app.args.demo() {
-        let _ = app.store.write_secret("token", Some(&token));
+        app.store
+            .write_secret("token", Some(&token))
+            .map_err(|e| err("SECRET_STORAGE", e))?;
     }
-    Ok(auth_json(&app))
+    Ok(auth_json(app))
 }
 
 #[tauri::command]
-fn auth_logout(app: S<'_>) -> Value {
+async fn auth_token(app: S<'_>, token: String) -> Result<Value, ApiError> {
+    authenticate_token(&app, token).await
+}
+
+#[tauri::command]
+fn auth_logout(app: S<'_>, handle: AppHandle) -> Value {
+    auth_webview::logout(&handle, &app);
     app.client.set_token(None);
     *app.profile.lock().unwrap() = None;
     let _ = app.store.write_secret("token", None);
@@ -569,7 +580,10 @@ fn set_zoom(_window: WebviewWindow, _factor: f64) {}
 
 #[cfg(desktop)]
 #[tauri::command]
-fn win_action(window: WebviewWindow, action: String) -> bool {
+fn win_action(handle: AppHandle, action: String) -> bool {
+    let Some(window) = handle.get_window("main") else {
+        return false;
+    };
     match action.as_str() {
         "minimize" => {
             let _ = window.minimize();
@@ -600,19 +614,25 @@ fn win_action(window: WebviewWindow, action: String) -> bool {
 
 #[cfg(desktop)]
 #[tauri::command]
-fn win_state(window: WebviewWindow) -> Value {
-    json!({ "maximized": window.is_maximized().unwrap_or(false) })
+fn win_state(handle: AppHandle) -> Value {
+    let maximized = handle
+        .get_window("main")
+        .and_then(|window| window.is_maximized().ok())
+        .unwrap_or(false);
+    json!({ "maximized": maximized })
 }
 
 #[cfg(desktop)]
 #[tauri::command]
-fn set_zoom(window: WebviewWindow, factor: f64) {
+fn set_zoom(handle: AppHandle, factor: f64) {
     let f = if factor.is_finite() {
         factor.clamp(0.75, 1.4)
     } else {
         1.0
     };
-    let _ = window.set_zoom(f);
+    if let Some(webview) = handle.get_webview("main") {
+        let _ = webview.set_zoom(f);
+    }
 }
 
 #[tauri::command]
@@ -952,9 +972,11 @@ fn debug_mouse(app: S<'_>, window: WebviewWindow, x: f64, y: f64, kind: Option<S
 
 /// Служебно: размер окна для проверки адаптивности. В обычном запуске команда ничего не делает.
 #[tauri::command]
-fn debug_resize(app: S<'_>, window: WebviewWindow, width: f64, height: f64) {
-    if app.args.screenshot.is_some() {
-        let _ = window.set_size(tauri::LogicalSize::new(width, height));
+fn debug_resize(app: S<'_>, handle: AppHandle, width: f64, height: f64) {
+    if app.args.screenshot.is_some() || app.args.account_test.is_some() {
+        if let Some(window) = handle.get_window("main") {
+            let _ = window.set_size(tauri::LogicalSize::new(width, height));
+        }
     }
 }
 
@@ -1179,6 +1201,7 @@ fn create_window(handle: &AppHandle, app: &Arc<App>) -> tauri::Result<WebviewWin
     }
     let _ = win.show();
     winx::install_hooks(handle, &win);
+    auth_webview::bind_window(handle, &win);
 
     // Положение окна запоминается (как раньше); свёрнутое окно — интерфейс останавливает
     // визуализатор, клип и анимации (музыка играет дальше)
@@ -1398,7 +1421,7 @@ pub fn run() {
         if !shot && !args.portable && args.account_test.is_none() {
             // Обычный второй запуск показывает открытое окно. Тестовая копия не перехватывает основную.
             builder = builder.plugin(tauri_plugin_single_instance::init(|h, _, _| {
-                if let Some(w) = winx::main_window(h) {
+                if let Some(w) = h.get_window("main") {
                     let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -1453,6 +1476,9 @@ pub fn run() {
             auth_state,
             auth_token,
             auth_logout,
+            auth_webview::auth_embedded_start,
+            auth_webview::auth_embedded_stop,
+            auth_webview::auth_embedded_reload,
             zvuk_call,
             recap_sync,
             recap_local_upsert,
@@ -1508,6 +1534,7 @@ pub fn run() {
                 client: ZvukClient::new(),
                 profile: Mutex::new(None),
                 auth_ready: ready_rx,
+                embedded_auth: auth_webview::EmbeddedAuth::default(),
                 store: Store::open(&dir),
                 args,
                 shot_taken: AtomicBool::new(false),

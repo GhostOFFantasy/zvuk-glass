@@ -25,6 +25,8 @@
   <link rel="stylesheet" href="np-scale.css" />
   <link rel="stylesheet" href="viz-scale.css" />
   <link rel="stylesheet" href="recap.css" />
+  <link rel="stylesheet" href="auth-login.css" />
+  <link rel="stylesheet" href="youtube-connect.css" />
 </head>
 <body>
   <!-- Фон: размытая обложка / свои обои / видео / градиент + цветные пятна -->
@@ -54,7 +56,7 @@
   <div id="app" class="hidden">
     <header class="titlebar">
       <div class="brand" aria-label="Zvuk Nova">
-        <img class="brand-logo" src="brand.svg" alt="" />
+        <img class="brand-logo" src="brand.png" alt="" />
         <span class="brand-word"><b>ZVUK</b><strong>NOVA</strong></span>
       </div>
       <button class="icon-btn glass-btn recap-launch" id="recapLaunch" data-act="nav" data-view="recap" title="Итоги года" aria-label="Итоги года"><span class="i" data-icon="recap"></span></button>
@@ -217,42 +219,57 @@
     <div class="np-lyr-src" id="npLyrSrc"></div>
   </section>
 
-  <!-- Экран входа -->
+  <!-- Экран входа: настоящий сайт Zvuk в изолированном WebView2 -->
   <section id="login" class="login hidden">
-    <div class="login-card glass panel liquid">
-      <div class="login-intro">
-        <div class="page-kicker"><span class="signal-dot"></span>Музыка в вашем пространстве</div>
-        <img class="brand-logo big" src="brand.svg" alt="" />
-        <h1>ZVUK<br><span>NOVA</span></h1>
-        <p class="muted">Ваша музыка — в новом пространстве. Подключите аккаунт Zvuk, чтобы открыть свою орбиту.</p>
-        <div class="login-orbit" aria-hidden="true"><i></i><i></i><span></span></div>
+    <div class="login-browser" id="loginBrowser">
+      <header class="login-nav">
+        <div class="login-nav-brand">
+          <img class="brand-logo" src="brand.png" alt="" />
+          <div><b>ZVUK <span>NOVA</span></b><small>Вход в аккаунт</small></div>
+        </div>
+        <div class="login-origin" title="Адрес текущей страницы входа">
+          <span class="i" data-icon="lock"></span>
+          <div><b id="loginOriginHost">zvuk.com</b><small id="loginStatus">Официальный защищённый вход</small></div>
+        </div>
+        <div class="login-nav-actions">
+          <button class="icon-btn glass-btn" data-act="login-refresh" title="Обновить страницу" aria-label="Обновить страницу"><span class="i" data-icon="refresh"></span></button>
+          <button class="icon-btn glass-btn" data-act="login-external" title="Открыть в основном браузере" aria-label="Открыть в основном браузере"><span class="i" data-icon="external"></span></button>
+          <button class="btn small" data-act="login-manual">Другой способ</button>
+        </div>
+      </header>
+      <div class="login-loading" id="loginLoading">
+        <div class="login-loader-orbit" aria-hidden="true"><i></i><span></span></div>
+        <h2>Открываем вход в Звук</h2>
+        <p>Пароль и коды подтверждения остаются на официальном сайте.</p>
       </div>
-      <div class="login-setup">
-        <div class="login-step-title"><span>Подключение</span><small>3 шага</small></div>
-      <ol class="steps">
-        <li>
-          <span class="num">1</span>
-          <div class="st"><b>Войдите на zvuk.com</b><span>в своём обычном браузере</span></div>
-          <button class="btn small" data-act="open-zvuk" data-url="https://zvuk.com/">Открыть</button>
-        </li>
-        <li>
-          <span class="num">2</span>
-          <div class="st"><b>Откройте страницу профиля</b><span>и скопируйте всё (Ctrl+A, Ctrl+C)</span></div>
-          <button class="btn small" data-act="open-zvuk" data-url="https://zvuk.com/api/tiny/profile">Открыть</button>
-        </li>
-        <li>
-          <span class="num">3</span>
-          <div class="st"><b>Вставьте сюда</b><span>приложение само найдёт токен</span></div>
-          <button class="btn small primary" data-act="paste-token">Вставить</button>
-        </li>
-      </ol>
-      <div class="divider"><span>или вручную</span></div>
-      <form class="token-form" id="tokenForm">
-        <input class="input" id="tokenInput" type="password" placeholder="Токен Zvuk или текст страницы профиля" autocomplete="off" spellcheck="false" />
-        <button class="btn" type="submit">Войти</button>
-      </form>
-      <p class="muted small" style="margin:14px 0 0">Токен хранится только на этом компьютере в зашифрованном виде. Пароль от Zvuk приложению не нужен.</p>
-      <div class="login-error hidden" id="loginError" role="alert" aria-atomic="true"></div>
+    </div>
+
+    <div class="login-manual hidden" id="loginManual">
+      <div class="login-card manual-card glass panel liquid">
+        <img class="brand-logo big" src="brand.png" alt="" />
+        <div class="page-kicker"><span class="signal-dot"></span>Запасной способ</div>
+        <h1>Вход через токен</h1>
+        <p class="muted">Если встроенная страница не открылась, войдите в Звук в обычном браузере.</p>
+        <ol class="steps">
+          <li>
+            <span class="num">1</span>
+            <div class="st"><b>Откройте профиль Звука</b><span>и скопируйте всё (Ctrl+A, Ctrl+C)</span></div>
+            <button class="btn small" data-act="open-zvuk" data-url="https://zvuk.com/api/tiny/profile">Открыть</button>
+          </li>
+          <li>
+            <span class="num">2</span>
+            <div class="st"><b>Вставьте скопированное</b><span>приложение само найдёт токен</span></div>
+            <button class="btn small primary" data-act="paste-token">Вставить</button>
+          </li>
+        </ol>
+        <div class="divider"><span>или вручную</span></div>
+        <form class="token-form" id="tokenForm">
+          <input class="input" id="tokenInput" type="password" placeholder="Токен Zvuk или текст страницы профиля" autocomplete="off" spellcheck="false" />
+          <button class="btn" type="submit">Войти</button>
+        </form>
+        <p class="muted small manual-security">Токен хранится только на этом компьютере в зашифрованном виде. Пароль приложению не нужен.</p>
+        <div class="login-error hidden" id="loginError" role="alert" aria-atomic="true"></div>
+        <button class="manual-back" data-act="login-embedded"><span class="i" data-icon="chevronLeft"></span>Вернуться ко встроенному входу</button>
       </div>
     </div>
   </section>

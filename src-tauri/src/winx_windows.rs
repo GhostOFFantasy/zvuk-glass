@@ -3,7 +3,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, WebviewWindow};
 use webview2_com::CapturePreviewCompletedHandler;
 
 /// Установленная копия приложения по записи установщика: (папка, версия).
@@ -421,8 +421,4 @@ pub fn cdp(win: &WebviewWindow, method: &'static str, params: String) {
         ));
         let _ = core.CallDevToolsProtocolMethod(&m, &p, &handler);
     });
-}
-
-pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window("main")
 }

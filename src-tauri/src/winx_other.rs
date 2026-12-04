@@ -1,6 +1,6 @@
 //! Не-Windows: кнопок на миниатюре, снимков WebView2 и записи установщика нет.
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
 
 pub fn installed_copy() -> Option<(std::path::PathBuf, String)> {
     None
@@ -37,8 +37,3 @@ pub fn gray_thumb(_img: &[u8], _max_w: u32) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 pub fn cdp(_win: &WebviewWindow, _method: &'static str, _params: String) {}
-
-#[allow(dead_code)]
-pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window("main")
-}

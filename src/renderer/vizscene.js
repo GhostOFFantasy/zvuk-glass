@@ -22,6 +22,31 @@
   ];
   const OLD = { mirror: 'bars', wave: 'waves', aura: 'particles', orbit: 'particles', ring: 'particles' };
   let panelSeq = 0;
+  let youtubeConnected = null; // null — проверяем, true/false — известно, error — сбой запроса
+  let youtubeRevision = 0;
+
+  async function refreshYoutubeConnection() {
+    const revision = ++youtubeRevision;
+    let next = 'error';
+    try {
+      const state = await window.zvuk.yt.state();
+      next = Boolean(state.hasKey);
+    } catch {}
+    if (revision !== youtubeRevision) return youtubeConnected;
+    youtubeConnected = next;
+    window.dispatchEvent(new CustomEvent('zg:youtube', { detail: { hasKey: next === true, unavailable: next === 'error' } }));
+    return youtubeConnected;
+  }
+
+  function youtubeConnectionBlock() {
+    if (youtubeConnected === null) return '<div class="vz-youtube-empty is-loading" role="status">Проверяем подключение YouTube…</div>';
+    if (youtubeConnected === 'error') return `<div class="vz-youtube-empty"><span class="vz-youtube-empty-icon">${icon('film')}</span><div><h3>Не удалось проверить YouTube</h3><p>Повторите проверку подключения.</p></div><button type="button" class="btn" data-vclip="retry-connection">Повторить</button></div>`;
+    return `<div class="vz-youtube-empty">
+      <span class="vz-youtube-empty-icon">${icon('film')}</span>
+      <div><h3>YouTube не подключён</h3><p>Подключите YouTube, чтобы искать официальные клипы и настраивать их воспроизведение.</p></div>
+      <button type="button" class="btn primary" data-vclip="settings">${icon('settings')}Подключить YouTube</button>
+    </div>`;
+  }
 
   function settings() {
     const v = App.settings.viz || (App.settings.viz = {});
@@ -123,7 +148,7 @@
     let line = '';
     if (st === 'loading') line = '<span>Ищем официальный клип…</span>';
     else if (st === 'ok' && info) line = `<b>${esc(info.title)}</b><span>${esc(info.channel)}</span>`;
-    else if (st === 'nokey') line = '<span>Для автопоиска нужен ключ YouTube. Можно и без него — вставьте ссылку на клип.</span>';
+    else if (st === 'nokey') line = '<span>YouTube подключён. Запустите поиск или вставьте ссылку на клип.</span>';
     else if (st === 'none') line = '<span>Официальный клип не найден. Попробуйте искать снова или вставьте ссылку.</span>';
     else if (st === 'error') line = `<span class="err">${esc(Clip.message)}</span>`;
     else line = '<span>Клип появится, когда заиграет трек</span>';
@@ -131,10 +156,9 @@
     return `<div class="vz-clip"><div class="vz-clip-meta">${line}</div>
       <div class="vz-clip-btns">
         ${hasMore ? `<button type="button" class="btn small" data-vclip="next">${icon('refresh')}Другой</button>` : ''}
-        ${st === 'none' || st === 'error' ? `<button type="button" class="btn small" data-vclip="research">${icon('search')}Искать снова</button>` : ''}
+        ${st === 'none' || st === 'error' || st === 'nokey' ? `<button type="button" class="btn small" data-vclip="research">${icon('search')}Искать клип</button>` : ''}
         <button type="button" class="btn small" data-vclip="link">${icon('link')}Ссылка</button>
         ${st === 'ok' && info ? `<button type="button" class="btn small" data-vclip="open" title="Открыть на YouTube" aria-label="Открыть клип на YouTube">${icon('external')}</button>` : ''}
-        ${st === 'nokey' ? `<button type="button" class="btn small primary" data-vclip="settings">${icon('settings')}Ключ</button>` : ''}
       </div>
       ${st === 'ok' ? autoBlock() : ''}
       ${st === 'ok' ? `<div class="vz-offset" title="При автоматическом режиме ручная поправка сохраняется и блокирует коррекции"><span>Сдвиг</span>
@@ -244,6 +268,7 @@
             <button type="button" class="icon-btn vz-panel-close" data-vclose aria-label="Закрыть настройки">${icon('close')}</button>
           </header>
           <div class="vz-controls-body">
+            ${s.bg === 'clip' && youtubeConnected !== true ? `<section class="vz-section vz-youtube-section" aria-label="Подключение YouTube">${youtubeConnectionBlock()}</section>` : ''}
             <section class="vz-section" aria-label="Фон сцены">
               <div class="vz-section-head"><div><h3>Фон</h3><p>Что находится за визуализацией</p></div></div>
               <div class="vz-bg-grid" role="group" aria-label="Тип фона">
@@ -258,7 +283,7 @@
                 <div class="vz-range"><input id="${panelId}-dim" type="range" class="range" data-vr="dim" min="0" max="85" step="1" value="${s.dim}" aria-label="Затемнение фона"></div>
               </div>
             </section>
-            ${s.bg === 'clip' ? `<section class="vz-section vz-clip-section" aria-label="Официальный клип"><div class="vz-section-head"><div><h3>Официальный клип</h3><p>Поиск, синхронизация и качество</p></div></div>${clipBlock()}</section>` : ''}
+            ${s.bg === 'clip' && youtubeConnected === true ? `<section class="vz-section vz-clip-section" aria-label="Официальный клип"><div class="vz-section-head"><div><h3>Официальный клип</h3><p>Поиск, синхронизация и качество</p></div></div>${clipBlock()}</section>` : ''}
             <section class="vz-section" aria-label="Стиль визуализации">
               <div class="vz-section-head"><div><h3>Стиль</h3><p>Как музыка выглядит на экране</p></div></div>
               <div class="vz-style-grid" role="group" aria-label="Стиль визуализации">
@@ -344,8 +369,18 @@
       document.addEventListener('mousedown', outside);
       document.addEventListener('keydown', onKeydown, true);
 
-      // статус клипа меняется сам (поиск, ошибки) — обновляем открытую панель
+      // Поиск и подключение обновляют открытую панель независимо от страницы, где сохранён ключ.
       const offClip = Clip.onChange(() => panel.isConnected && !panel.classList.contains('hidden') && settings().bg === 'clip' && renderPanel());
+      const onYoutube = (event) => {
+        youtubeRevision += 1;
+        youtubeConnected = event.detail?.unavailable ? 'error' : Boolean(event.detail?.hasKey);
+        if (panel.isConnected && !panel.classList.contains('hidden') && settings().bg === 'clip') {
+          panel.scrollTop = 0;
+          renderPanel();
+        }
+      };
+      window.addEventListener('zg:youtube', onYoutube);
+      refreshYoutubeConnection();
 
       panel.addEventListener('click', async (e) => {
         const close = e.target.closest('[data-vclose]');
@@ -386,8 +421,14 @@
           else if (a === 'minus') await Clip.shift(-0.5);
           else if (a === 'plus') await Clip.shift(0.5);
           else if (a === 'open' && Clip.info) window.zvuk.openZvuk(`https://www.youtube.com/watch?v=${Clip.info.id}`);
-          else if (a === 'settings') App.navigate('settings');
-          else if (a === 'link') {
+          else if (a === 'retry-connection') {
+            await refreshYoutubeConnection();
+            return;
+          } else if (a === 'settings') {
+            setPanelOpen(false);
+            App.navigate('settings', { focus: 'youtube' });
+            return;
+          } else if (a === 'link') {
             const url = await modal({ title: 'Ссылка на клип', text: 'Вставьте ссылку на ролик YouTube для этого трека — приложение запомнит её.', input: '', okText: 'Показать' });
             if (url) await Clip.setLink(url);
           }
@@ -456,6 +497,7 @@
         destroy() {
           handle.stop();
           offClip();
+          window.removeEventListener('zg:youtube', onYoutube);
           if (clip) clip.detach();
           clip = null;
           document.removeEventListener('mousedown', outside);
