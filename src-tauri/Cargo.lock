@@ -6421,7 +6421,7 @@ dependencies = [
 
 [[package]]
 name = "zvuk-glass"
-version = "4.3.5"
+version = "4.3.6"
 dependencies = [
  "aes-gcm",
  "arboard",

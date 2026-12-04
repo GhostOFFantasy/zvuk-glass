@@ -1608,4 +1608,29 @@ mod tests {
         assert!(external_ok("https://github.com/GhostOFFantasy/zvuk-glass"));
         assert!(external_ok("https://www.youtube.com/watch?v=test"));
     }
+
+    #[test]
+    fn installer_reuses_the_existing_directory_before_copying_files() {
+        let hooks = include_str!("../installer-hooks.nsh");
+        let pre = hooks
+            .split("!macro NSIS_HOOK_PREINSTALL")
+            .nth(1)
+            .and_then(|part| part.split("!macroend").next())
+            .expect("preinstall hook");
+        for key in ["Zvuk Nova", "Zvuk Glass"] {
+            assert!(pre.contains(&format!("Uninstall\\{key}")));
+        }
+        assert!(pre.contains("FileExists} \"$R0\\zvuk-glass.exe\""));
+        let apply_path = pre.find("StrCpy $INSTDIR $R9").expect("selected path");
+        assert!(pre[apply_path..].contains("SetOutPath $INSTDIR"));
+        assert!(pre[apply_path..].contains("RMDir \"$ZG_DEFAULT_DIR\""));
+
+        let post = hooks
+            .split("!macro NSIS_HOOK_POSTINSTALL")
+            .nth(1)
+            .and_then(|part| part.split("!macroend").next())
+            .expect("postinstall hook");
+        assert!(post.contains("$ZG_MIGRATED_OLD == \"1\""));
+        assert!(post.contains("Uninstall\\Zvuk Glass"));
+    }
 }

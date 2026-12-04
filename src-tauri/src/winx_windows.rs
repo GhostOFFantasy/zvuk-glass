@@ -6,13 +6,20 @@ use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, WebviewWindow};
 use webview2_com::CapturePreviewCompletedHandler;
 
-/// Установленная копия приложения по записи установщика: (папка, версия).
+fn version_key(version: &str) -> [u64; 3] {
+    let mut key = [0; 3];
+    for (slot, part) in key.iter_mut().zip(version.split(['.', '-', '+'])) {
+        *slot = part.parse().unwrap_or(0);
+    }
+    key
+}
+
+/// Самая новая установленная копия по записям старого и нового имени: (папка, версия).
 pub fn installed_copy() -> Option<(std::path::PathBuf, String)> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zvuk Glass");
-    let read = |name: PCWSTR| -> Option<String> {
+    let read = |key: PCWSTR, name: PCWSTR| -> Option<String> {
         let mut buf = vec![0u16; 1024];
         let mut size = (buf.len() * 2) as u32;
         let r = unsafe {
@@ -36,12 +43,39 @@ pub fn installed_copy() -> Option<(std::path::PathBuf, String)> {
                 .to_string(),
         )
     };
-    let dir = read(w!("InstallLocation"))?
-        .trim()
-        .trim_matches('"')
-        .to_string();
-    let ver = read(w!("DisplayVersion"))?.trim().to_string();
-    (!dir.is_empty() && !ver.is_empty()).then(|| (std::path::PathBuf::from(dir), ver))
+    let installed = |key: PCWSTR| {
+        let dir = read(key, w!("InstallLocation"))?
+            .trim()
+            .trim_matches('"')
+            .to_string();
+        let ver = read(key, w!("DisplayVersion"))?.trim().to_string();
+        (!dir.is_empty() && !ver.is_empty()).then(|| (std::path::PathBuf::from(dir), ver))
+    };
+    [
+        installed(w!(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zvuk Glass"
+        )),
+        installed(w!(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zvuk Nova"
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|(dir, _)| dir.join("zvuk-glass.exe").is_file())
+    .max_by_key(|(_, version)| version_key(version))
+}
+
+#[cfg(test)]
+mod installed_copy_version_tests {
+    use super::version_key;
+
+    #[test]
+    fn numeric_versions_choose_the_actual_newest_installation() {
+        assert!(version_key("4.3.5") > version_key("4.3.0"));
+        assert!(version_key("4.3.10") > version_key("4.3.9"));
+        assert!(version_key("4.4.0") > version_key("4.3.10"));
+        assert_eq!(version_key("4.3.6-beta"), [4, 3, 6]);
+    }
 }
 
 /// Версия установленного движка WebView2 (это Edge той же версии), например «142.0.3595.80».
