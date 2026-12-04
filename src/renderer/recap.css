@@ -119,6 +119,11 @@
 .recap-month small { color: #7889a2; font-size: 9px; text-transform: capitalize; }
 .recap-month.uncovered .recap-month-bar { border: 1px dashed rgba(160, 177, 202, .1); background: transparent; }
 .recap-month.uncovered .recap-month-bar i { background: rgba(255, 255, 255, .035); box-shadow: none; }
+.recap-month-gap { display: grid; grid-template-rows: 18px 1fr 18px; gap: 7px; min-width: 35px; text-align: center; }
+.recap-month-gap::before { content: ''; grid-row: 2; border: 1px dashed rgba(160, 177, 202, .14); border-radius: 8px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .028) 0 6px, transparent 6px 12px); }
+.recap-month-gap span { grid-row: 1; overflow: hidden; color: #5f6d85; font: 500 8px var(--font-tech); letter-spacing: .6px; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.recap-month-gap small { grid-row: 3; overflow: hidden; color: #67768e; font-size: 9px; text-overflow: ellipsis; text-transform: capitalize; white-space: nowrap; }
+.recap-exact-panel { margin-top: 14px; padding: clamp(18px, 2.4vw, 26px) clamp(22px, 3vw, 34px); border: 1px solid rgba(169, 235, 214, .1); border-radius: 24px; background: linear-gradient(120deg, rgba(16, 39, 39, .5), rgba(8, 16, 28, .65)); }
 .recap-daypart { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 22px; }
 .recap-daypart-donut { display: grid; place-items: center; width: 150px; height: 150px; border-radius: 50%; transform: rotate(-90deg); }
 .recap-daypart-donut::before { content: ''; grid-area: 1 / 1; width: 108px; height: 108px; border-radius: 50%; background: #0b1422; }
@@ -142,11 +147,14 @@
 .recap-new-artists button { display: grid; padding: 16px; border: 1px solid rgba(177, 204, 231, .08); border-radius: 15px; color: inherit; background: rgba(255, 255, 255, .022); cursor: pointer; text-align: left; }
 .recap-new-artists strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recap-new-artists small { margin-top: 6px; color: #72829b; }
-.recap-method { display: grid; grid-template-columns: minmax(260px, .75fr) minmax(0, 1.25fr); gap: 30px; margin-top: 14px; padding: clamp(22px, 3vw, 34px); border: 1px solid rgba(169, 235, 214, .1); border-radius: 24px; background: linear-gradient(120deg, rgba(16, 39, 39, .5), rgba(8, 16, 28, .65)); }
-.recap-exact { display: grid; align-content: center; }
+.recap-method { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; margin-top: 14px; padding: clamp(22px, 3vw, 34px); border: 1px solid rgba(169, 235, 214, .1); border-radius: 24px; background: linear-gradient(120deg, rgba(16, 39, 39, .5), rgba(8, 16, 28, .65)); }
+.recap-exact { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 26px; }
+.recap-exact span { grid-column: 1; }
+.recap-exact strong { grid-column: 1; }
+.recap-exact small { grid-column: 2; grid-row: 1 / span 2; }
 .recap-exact span, .recap-method > div > span { color: #8dbeaf; font: 550 9px var(--font-tech); letter-spacing: 1.1px; text-transform: uppercase; }
-.recap-exact strong { margin-top: 10px; color: #e5fff5; font: 550 29px var(--font-display); }
-.recap-exact small { margin-top: 7px; color: #708c8a; font-size: 10px; line-height: 1.5; }
+.recap-exact strong { margin-top: 2px; color: #e5fff5; font: 550 29px var(--font-display); }
+.recap-exact small { margin-top: 0; color: #708c8a; font-size: 10px; line-height: 1.5; }
 .recap-method p { margin: 10px 0 14px; color: #8b9bb1; font-size: 11px; line-height: 1.6; }
 .recap-method button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0 8px 6px 0; padding: 0 10px; border: 1px solid rgba(177, 204, 231, .1); border-radius: 10px; color: #9aabc0; background: rgba(255, 255, 255, .025); cursor: pointer; font-size: 10px; }
 .recap-method button:hover { color: #e8f4ff; background: rgba(255, 255, 255, .05); }

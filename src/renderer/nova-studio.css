@@ -2,14 +2,13 @@
 body.theme-orbit .brand-word { position: static; display: flex; align-items: baseline; line-height: 1; }
 body.theme-orbit .brand-word small { display: none !important; }
 
-/* Боковая навигация: одна колонка, без двойной рамки и видимого скроллбара. */
+/* Боковая навигация: одна колонка, без двойной рамки. Полоса прокрутки остаётся видимой. */
 body.theme-orbit .sidebar { min-width: 0; padding: 8px 0 0; overflow: hidden; border: 0; background: transparent; box-shadow: none; }
-body.theme-orbit .sidebar-scroll { min-width: 0; margin: 0; padding: 0 8px 0 0; scrollbar-width: none; }
-body.theme-orbit .sidebar-scroll::-webkit-scrollbar { display: none; }
-body.theme-orbit .sidebar-scroll > .nav-indicator { left: 0; right: 8px; height: 42px; border-radius: 14px; background: rgba(172,232,208,.09); box-shadow: inset 0 0 0 1px rgba(172,232,208,.08); }
-body.theme-orbit .sidebar-scroll .side-caption { height: 32px; margin: 0 12px 8px; color: var(--text-3); font-size: 10px; }
-body.theme-orbit .sidebar-scroll .nav-section { min-height: 28px; margin: 20px 12px 7px; }
-body.theme-orbit .sidebar-scroll .nav-item { width: 100%; min-width: 0; height: 42px; border-radius: 13px; }
+body.theme-orbit .sidebar-scroll { min-width: 0; margin: 0; padding: 0 8px 0 0; }
+body.theme-orbit .sidebar-scroll > .nav-indicator { left: 0; right: 8px; height: 38px; border-radius: 14px; background: rgba(172,232,208,.09); box-shadow: inset 0 0 0 1px rgba(172,232,208,.08); }
+body.theme-orbit .sidebar-scroll .side-caption { height: 30px; margin: 0 12px 6px; color: var(--text-3); font-size: 10px; }
+body.theme-orbit .sidebar-scroll .nav-section { min-height: 26px; margin: 15px 12px 6px; }
+body.theme-orbit .sidebar-scroll .nav-item { width: 100%; min-width: 0; height: 38px; border-radius: 13px; }
 body.theme-orbit .sidebar-scroll .nav-item .lbl { min-width: 0; }
 body.theme-orbit .sidebar-scroll .side-playlists { min-width: 0; padding: 0; }
 body.theme-orbit .sidebar-scroll .sp-item { width: 100%; min-width: 0; margin: 2px 0; }

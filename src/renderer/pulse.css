@@ -144,7 +144,7 @@ body.reduce-motion .pulse-energy > span > i,body.reduce-motion .pulse-sfx i::aft
   .pulse-side { grid-template-columns:minmax(0,1fr); gap:8px; } .sync-wardrobe { grid-row:auto; } .pulse-track,.pulse-stats { display:none; }
   .pulse-controls { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
   .pulse-controls button { min-height:48px; gap:4px; padding:5px; } .pulse-controls button > span { display:none; } .pulse-controls kbd { font-size:12px; }
-  .pulse-controls .pulse-pause { grid-column:1 / -1; min-height:36px; } .pulse-controls .pulse-pause > span { display:inline; }
+  .pulse-controls .pulse-pause { grid-column:1 / -1; min-height:36px; } .pulse-controls .pulse-pause > .pulse-pause-label { display:inline; }
 }
 @media (max-height:760px) and (min-width:921px) {
   .pulse-shell { gap:8px; } .pulse-head { min-height:48px; } .pulse-head h1 { font-size:25px; }

@@ -757,16 +757,39 @@
     UI.virtualize?.(view);
     UI.warmImages?.(view);
     markPlayingRows();
+    syncShelfMasks(view);
   }
+
+  // Маска у края полки показывает, что справа есть ещё карточки.
+  function syncShelfMask(sh) {
+    if (!sh || !sh.classList) return;
+    sh.classList.toggle('has-more', sh.scrollWidth - sh.clientWidth - sh.scrollLeft > 4);
+    sh.classList.toggle('at-start', sh.scrollLeft > 4);
+  }
+  function syncShelfMasks(root) {
+    (root || document).querySelectorAll('.shelf').forEach(syncShelfMask);
+  }
+  $('#view')?.addEventListener('scroll', (event) => syncShelfMask(event.target), { capture: true, passive: true });
 
   function updateNav() {
     const v = App.route?.view;
     $$('.sidebar .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
     Recap.updateLauncher();
+    revealActiveNav();
     moveIndicator();
     // список плейлистов не перерисовываем — только отмечаем открытый
     const pid = v === 'playlist' ? String(App.route.params.id) : null;
     $$('#sidePlaylists .sp-item').forEach((b) => b.classList.toggle('active', b.dataset.id === pid));
+  }
+  // Показываем активный пункт, если он оказался за краем прокручиваемой области.
+  function revealActiveNav() {
+    const sc = $('#sidebarScroll');
+    const active = $(`.sidebar .nav-item[data-view="${App.route?.view}"]`);
+    if (!sc || !active || !sc.contains(active)) return;
+    const sr = sc.getBoundingClientRect();
+    const ar = active.getBoundingClientRect();
+    if (ar.top < sr.top) sc.scrollTop -= sr.top - ar.top + 8;
+    else if (ar.bottom > sr.bottom) sc.scrollTop += ar.bottom - sr.bottom + 8;
   }
   function moveIndicator() {
     const v = App.route?.view;
@@ -1373,6 +1396,7 @@
   function queueRow(t, i) {
     return `<div class="qi${i === Player.index ? ' cur' : i < Player.index ? ' past' : ''}" role="button" tabindex="0" data-qi="${i}" data-act="queue-play" aria-current="${i === Player.index}" aria-label="${i === Player.index ? 'Текущий трек' : 'Слушать'}: ${esc(t.title)} — ${esc(artistsText(t.artists))}">
       <img loading="lazy" decoding="async" src="${esc(cover(t, 96))}" alt=""><div class="qt"><div class="q1">${esc(t.title)}</div><div class="q2">${esc(artistsText(t.artists))}</div></div>
+      <span class="qd">${fmtTime(t.duration)}</span>
       ${i !== Player.index ? `<button class="icon-btn" data-act="queue-remove" title="Убрать">${icon('close')}</button>` : ''}</div>`;
   }
 
@@ -1748,7 +1772,7 @@
     const sync = translated?.synced
       ? `<div class="lyr-off" title="Если строки спешат или отстают от песни"><button data-act="lyr-off" data-d="-0.25" title="Показывать строки раньше на 0,25 с">−</button><b>${fmtOff(L.offset)}</b><button data-act="lyr-off" data-d="0.25" title="Показывать строки позже на 0,25 с">+</button></div>`
       : '';
-    const src = translated ? `<div class="lyr-src">${icon('globe')}<span>Перевод: ${targetLabel}${L.source === 'lrclib' ? ' · LRCLIB' : ''}</span>${sync}</div>` : Player.current && L.data ? lyrSource(L) : '';
+    const src = translated ? `<div class="lyr-src">${icon('globe')}<span>${targetLabel}${L.source === 'lrclib' ? ' · LRCLIB' : ''}</span>${sync}</div>` : Player.current && L.data ? lyrSource(L) : '';
     if (inNp) $('#npLyrSrc').innerHTML = src;
     const status = !inNp && App.translation.on && !translated && L.data && L.data !== 'none' && (App.translation.loading || App.translation.error)
       ? `<div class="translation-status" role="status">${esc(App.translation.loading ? 'Переводим текст…' : App.translation.error)}</div>` : '';

@@ -127,7 +127,7 @@
   .sync-run-stats { gap:16px; }
   .pulse-controls { grid-template-columns:repeat(var(--lane-count),minmax(0,1fr)) 106px 74px; }
   .pulse-controls button > span { display:none; }
-  .pulse-controls .pulse-pause > span { display:inline; }
+  .pulse-controls .pulse-pause > .pulse-pause-label { display:inline; }
 }
 @media (max-width:920px) {
   .view.pulse-view { padding:12px !important; overflow:auto; }
@@ -173,7 +173,7 @@
   .pulse-controls kbd { min-width:27px; height:28px; padding:0 4px; font-size:12px; }
   .pulse-controls .pulse-overdrive { grid-column:span 3; min-height:38px; }
   .pulse-controls .pulse-pause { grid-column:span 2; min-height:38px; }
-  .pulse-controls .pulse-overdrive > span,.pulse-controls .pulse-pause > span { display:inline; }
+  .pulse-controls .pulse-overdrive > span,.pulse-controls .pulse-pause > .pulse-pause-label { display:inline; }
 }
 @media (max-height:780px) and (min-width:921px) {
   .pulse-shell { gap:9px; }
@@ -189,4 +189,26 @@
   .pulse-dialog { padding:20px 25px; }
   .pulse-dialog h2 { margin:8px 0 10px; font-size:30px; }
   .pulse-dialog p { margin-bottom:12px; font-size:10px; }
+}
+/* Маленькая высота: правая колонка держит только управление, без обрезанных карточек. */
+@media (max-height:700px) and (min-width:921px) {
+  .pulse-side { gap:6px; }
+  .pulse-track, .pulse-diagnostics { display:none; }
+  .pulse-difficulty { padding:9px 11px; }
+  .pulse-difficulty [data-pg="difficulties"] { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin-top:7px; }
+  .pulse-difficulty button { min-height:32px; padding:4px 3px; align-items:center; text-align:center; }
+  .pulse-difficulty button > span { font-size:9px; }
+  .pulse-difficulty button small { display:none; }
+  .pulse-stats { padding:8px 6px; }
+  .pulse-stats > div { gap:4px; }
+  .pulse-settings { padding:9px 12px; }
+  .pulse-settings label { margin-bottom:5px; }
+  .pulse-settings input { height:14px; margin:4px 0 2px; }
+  .pulse-settings > small { display:none; }
+  .pulse-sfx { min-height:23px; }
+  .pulse-overlay { padding:20px 18px 14px; }
+  .pulse-dialog { padding:15px 20px; }
+  .pulse-dialog h2 { margin:6px 0 8px; font-size:25px; }
+  .pulse-dialog p { margin-bottom:9px; font-size:10px; line-height:1.45; }
+  .pulse-dialog > small { margin-top:6px; font-size:8px; }
 }

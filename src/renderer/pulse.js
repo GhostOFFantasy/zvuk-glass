@@ -254,7 +254,12 @@ export function mountPulse(view) {
     const pause = root.querySelector('[data-pg-action="pause"]');
     if (pause) {
       pause.disabled = !['play', 'countdown', 'pause'].includes(next);
-      pause.querySelector('span').textContent = next === 'pause' ? 'Далее' : 'Пауза';
+      const paused = next === 'pause';
+      const label = pause.querySelector('.pulse-pause-label');
+      if (label) label.textContent = paused ? 'Далее' : 'Пауза';
+      const glyph = pause.querySelector('.i');
+      if (glyph) glyph.innerHTML = (window.ICONS || {})[paused ? 'play' : 'pause'] || '';
+      pause.title = paused ? 'Далее (P)' : 'Пауза (P)';
     }
     if (next === 'title') {
       overlay.innerHTML = `<div class="pulse-dialog"><span class="pulse-kicker">ВАШ ВЫХОД НА СЦЕНУ</span><h2>Поймайте ритм.<br>Зажгите зал.</h2><p>Нажимайте <b>${laneNames.join(' ')}</b>, когда нота коснётся круглого рецептора. Длинные ноты удерживайте. Светлые фразы заряжают Overdrive.</p>${Player.current ? '<button class="pulse-primary" data-pg-action="start">Начать выступление</button>' : '<button class="pulse-primary" data-pg-action="music">Сначала выбрать музыку</button>'}<small>Сложность выбирается справа · Enter — старт · P — пауза</small></div>`;
@@ -817,7 +822,7 @@ export function mountPulse(view) {
     laneCleanups.forEach((cleanup) => cleanup());
     laneCleanups = [];
     root.style.setProperty('--lane-count', laneCount);
-    root.querySelector('.sync-controls').innerHTML = `${laneNames.map((key, i) => `<button data-lane="${i}" style="--lane-color:${COLORS[i]}" aria-label="Дорожка ${key}"><kbd>${key}</kbd><span>ДОРОЖКА ${i + 1}</span></button>`).join('')}<button class="pulse-overdrive" data-pg-action="overdrive" title="Активировать Overdrive (Пробел)"><kbd>SPACE</kbd><span>OVERDRIVE</span></button><button class="pulse-pause" data-pg-action="pause" title="Пауза (P)">${icon('pause')}<span>Пауза</span></button>`;
+    root.querySelector('.sync-controls').innerHTML = `${laneNames.map((key, i) => `<button data-lane="${i}" style="--lane-color:${COLORS[i]}" aria-label="Дорожка ${key}"><kbd>${key}</kbd><span>ДОРОЖКА ${i + 1}</span></button>`).join('')}<button class="pulse-overdrive" data-pg-action="overdrive" title="Активировать Overdrive (Пробел)"><kbd>SPACE</kbd><span>OVERDRIVE</span></button><button class="pulse-pause" data-pg-action="pause" title="Пауза (P)">${icon('pause')}<span class="pulse-pause-label">Пауза</span></button>`;
     for (const button of root.querySelectorAll('[data-lane]')) {
       const lane = Number(button.dataset.lane);
       const down = (event) => { if (state !== 'play') return; event.preventDefault(); button.setPointerCapture(event.pointerId); pointerLanes.set(event.pointerId, lane); button.classList.add('pressed'); press(lane); };

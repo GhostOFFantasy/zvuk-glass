@@ -1366,8 +1366,16 @@ impl ZvukClient {
         Ok(Value::Array(
             arr(d.get("listeningHistory").unwrap_or(&Value::Null))
                 .into_iter()
-                .filter_map(|x| x.get("mediaContent").cloned())
-                .filter(|c| c.get("__typename").and_then(Value::as_str) == Some("Track"))
+                .filter_map(|x| {
+                    let mut c = x.get("mediaContent")?.clone();
+                    if c.get("__typename").and_then(Value::as_str) != Some("Track") {
+                        return None;
+                    }
+                    if let Some(dt) = x.get("lastListeningDttm") {
+                        c["playedAt"] = dt.clone();
+                    }
+                    Some(c)
+                })
                 .collect(),
         ))
     }

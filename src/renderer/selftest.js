@@ -4112,10 +4112,6 @@ export async function run(ctx) {
       const report = { query, immediate, animated, positions, firstGap: Math.round(firstGap * 10) / 10, empty: Boolean(empty), restored, count: currentRows.length };
       report.pass = immediate && animated && positions && firstGap <= 12 && empty && restored;
       console.warn('SELFTEST likedfilter: ' + JSON.stringify(report));
-    }   else if (extra === 'homepanel') {
-      await silentPlay(0);
-      if (App.panel !== 'nova') openPanel('nova');
-      await wait(800);
     }  else if (extra === 'queue' || extra === 'lyrics') {
       const l = [...UI.Lists.values()].find((x) => x.tracks.length);
       if (l) Player.cue(l.tracks, 0, 0, l.source);

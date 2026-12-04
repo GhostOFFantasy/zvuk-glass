@@ -12,6 +12,20 @@
   }
 
   // ---------- Компоненты ----------
+  const fmtWhen = (v) => {
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return time;
+    if (d.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) return 'вчера';
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  };
+  const fmtWhenFull = (v) => {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  };
+
   function trackRow(t, i, listId, o = {}) {
     const liked = App.likes.track.has(String(t.id));
     const cur = Player.current && String(Player.current.id) === String(t.id);
@@ -23,6 +37,7 @@
         <div class="tt"><div class="t1"><span class="tn">${esc(t.title)}</span>${t.explicit ? '<span class="explicit">E</span>' : ''}</div>
         <div class="t2">${artistsLinks(t.artists)}</div></div></div>
       ${noAlbum ? '' : `<div class="al">${t.release ? `<span class="lnk" role="link" tabindex="0" data-act="nav" data-view="release" data-id="${esc(t.release.id)}" aria-label="Открыть релиз: ${esc(t.release.title)}">${esc(t.release.title)}</span>` : ''}</div>`}
+      ${o.playedAt && t.playedAt ? `<div class="pa" title="${esc(fmtWhenFull(t.playedAt))}">${esc(fmtWhen(t.playedAt))}</div>` : ''}
       <button class="icon-btn like-btn${liked ? ' liked' : ''}" data-act="like" data-type="track" data-id="${esc(t.id)}" title="Нравится">${icon(liked ? 'heartFill' : 'heart')}</button>
       <div class="du">${fmtTime(t.duration)}</div>
       <button class="icon-btn more-btn" data-act="track-menu" title="Ещё">${icon('more')}</button>
@@ -32,11 +47,11 @@
   function trackList(tracks, source, o = {}) {
     const listId = registerList(tracks, source);
     Lists.get(listId).options = o;
-    const head = o.head === false ? '' : `<div class="tracks-head${o.album === false ? ' no-album' : ''}" style="${o.album === false ? 'grid-template-columns:36px minmax(0,1fr) 40px 56px 40px' : ''}"><span style="text-align:center">#</span><span>Название</span>${o.album === false ? '' : '<span class="al">Альбом</span>'}<span></span><span style="text-align:right">${ICONS.clock ? icon('clock') : ''}</span><span></span></div>`;
+    const head = o.head === false ? '' : `<div class="tracks-head${o.album === false ? ' no-album' : ''}${o.playedAt ? ' dated' : ''}" style="${o.album === false ? 'grid-template-columns:36px minmax(0,1fr) 40px 56px 40px' : ''}"><span style="text-align:center">#</span><span>Название</span>${o.album === false ? '' : '<span class="al">Альбом</span>'}${o.playedAt ? '<span class="pa">Когда</span>' : ''}<span></span><span style="text-align:right">${ICONS.clock ? icon('clock') : ''}</span><span></span></div>`;
     // Не создаём тысячи узлов лишь для того, чтобы виртуализация тут же удалила их.
     // Небольшого стартового буфера достаточно для измерения строки и первого кадра.
     const initialCount = tracks.length >= 36 ? Math.min(32, tracks.length) : tracks.length;
-    return { listId, html: `${head}<div class="tracks${o.compact ? ' compact' : ''}" data-list-root="${listId}">${tracks.slice(0, initialCount).map((t, i) => trackRow(t, i, listId, o)).join('')}</div>` };
+    return { listId, html: `${head}<div class="tracks${o.compact ? ' compact' : ''}${o.playedAt ? ' dated' : ''}" data-list-root="${listId}">${tracks.slice(0, initialCount).map((t, i) => trackRow(t, i, listId, o)).join('')}</div>` };
   }
 
   /* Виртуализация длинных списков: в DOM только видимые строки и запас вокруг них. */
@@ -282,7 +297,7 @@
   const releaseCard = (r) =>
     card({ kind: 'release', id: r.id, title: r.title, image: cover(r, 300), sub: `${year(r.date)}${r.date ? ' · ' : ''}${esc(r.artists ? artistsText(r.artists) : releaseType(r.type))}` });
   const releaseCardType = (r) => card({ kind: 'release', id: r.id, title: r.title, image: cover(r, 300), sub: `${year(r.date)} · ${releaseType(r.type)}` });
-  const artistCard = (a) => card({ kind: 'artist', id: a.id, title: a.title, image: img(a.image?.src, 300), sub: 'Исполнитель', round: true });
+  const artistCard = (a) => card({ kind: 'artist', id: a.id, title: a.title, image: img(a.image?.src, 300), round: true });
   const playlistCard = (p) =>
     card({ kind: 'playlist', id: p.id, title: p.title, art: playlistArt(p, 300) || null, sub: p.trackCount != null ? tracksWord(p.trackCount) : esc(p.description || 'Плейлист') });
   const WAVE_TINTS = [['#ff4f9a', '#6d4dff'], ['#20c9c0', '#2f6bff'], ['#ffb347', '#ff4f6d'], ['#7ee08a', '#16a3a1'], ['#ff8a5c', '#d64fff'], ['#5ee7df', '#b490ca'], ['#f6d365', '#fda085'], ['#a18cd1', '#fbc2eb'], ['#84fab0', '#8fd3f4'], ['#fccb90', '#d57eeb']];
@@ -554,7 +569,7 @@
           <p>100 самых прослушиваемых треков дня${updText ? ` · ${updText}` : ''}</p>
           <div class="top-btns"><button class="btn primary" data-act="play-list-all" data-list="${tl.listId}">${icon('play')}Слушать чарт</button>
             <button class="btn" data-act="shuffle-list" data-list="${tl.listId}">${icon('shuffle')}Вперемешку</button>
-            <button class="btn" data-act="open" data-kind="playlist" data-id="${esc(d.top.id)}">${icon('playlist')}Исходный плейлист</button></div></div>
+            <button class="btn" data-act="open" data-kind="playlist" data-id="${esc(d.top.id)}" title="Исходный плейлист">${icon('playlist')}Плейлист</button></div></div>
         <div class="top-podium">${podium}</div>
       </div>
       <section class="section pop-sec"><div class="section-head"><h2>Полный чарт</h2><span class="pop-count">${tracksWord(top.length)}</span></div>
@@ -603,7 +618,6 @@
           <div class="wv-kicker"><span class="wv-live-dot"></span>Настраивается под ваш вкус</div>
           <h1 class="wv-title">${zeroGravity ? '<span class="lunar-title-white">Музыкальная</span> <span class="lunar-title-accent">орбита</span>' : 'Музыкальная <span>орбита</span>'}</h1>
           <p class="wv-sub" id="waveSummary">${esc(waveSummary())}</p>
-          ${zeroGravity ? '<p class="lunar-tagline">Ваш персональный поток — под вкус, настроение и момент.</p>' : ''}
           <div class="wv-mood-note" id="waveMoodNote">${icon(mood.icon)}<span>${w.world && selectedWorld.id !== 'any' ? esc(selectedWorld.description) : moodNotes[mood.id]}</span></div>
           <div class="wv-focus-transport">
             <div class="wv-focus-play-slot" id="wavePlaySlot"></div>
@@ -1097,7 +1111,7 @@
     view.innerHTML = `<h1 class="page-title">История прослушиваний</h1>${Array.from({ length: 10 }, () => '<div class="skel" style="height:50px;margin:6px 0;border-radius:14px"></div>').join('')}`;
     try {
       const hist = await api('listeningHistory', 100);
-      const tl = trackList(hist, { kind: 'list', title: 'История' }, {});
+      const tl = trackList(hist, { kind: 'list', title: 'История' }, { playedAt: true });
       view.innerHTML = `<h1 class="page-title">История прослушиваний</h1>${hist.length ? tl.html : `<div class="empty">${icon('clock')}<div>История пока пуста.</div></div>`}`;
     } catch (e) {
       view.innerHTML = `<h1 class="page-title">История прослушиваний</h1>${errorBox(e)}`;
@@ -1294,7 +1308,7 @@
       <div class="eq-presets" id="eqPresets"></div>
       <div class="eq-manage" id="eqManage"></div>
       <div class="eq-options">
-        <div class="opt"><button class="switch${eq.compressor ? ' on' : ''}" id="eqComp" role="switch" aria-label="Компрессор" aria-checked="${Boolean(eq.compressor)}"></button>Компрессор — выравнивает громкость тихих и громких мест</div>
+        <div class="opt"><span>Компрессор — выравнивает громкость тихих и громких мест</span><button class="switch${eq.compressor ? ' on' : ''}" id="eqComp" role="switch" aria-label="Компрессор" aria-checked="${Boolean(eq.compressor)}"></button></div>
         <button class="btn" id="eqReset">${icon('refresh')}Сбросить</button>
       </div>
       <p class="eq-note">Тяните ползунки вверх и вниз · двойной щелчок возвращает 0 дБ · колёсико мыши — точная подстройка. Настройки применяются ко всей музыке сразу.</p>
@@ -1582,7 +1596,7 @@
     // сохраняя исходную разметку контролов и единый набор обработчиков ниже.
     const settingsRoot = view.querySelector('.settings');
     settingsRoot.querySelector(':scope > .set-card')?.classList.add('settings-account');
-    const sectionIds = ['sound', 'clips', 'design', 'seek', 'color', 'wallpaper', 'glass', 'interface', 'help'];
+    const sectionIds = ['sound', 'clips', 'performance', 'design', 'seek', 'color', 'wallpaper', 'glass', 'interface', 'help'];
     for (const title of [...settingsRoot.querySelectorAll(':scope > .set-title')]) {
       const group = document.createElement('section');
       group.className = 'settings-group';
@@ -1591,6 +1605,7 @@
       group.append(title);
       while (group.nextElementSibling?.classList.contains('set-card')) group.append(group.nextElementSibling);
     }
+
 
     view.querySelectorAll('.range').forEach(updateRangeFill);
     api('getSubscription')

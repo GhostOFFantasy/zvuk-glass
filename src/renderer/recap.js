@@ -5,7 +5,6 @@
   const DAY = 86_400_000;
   const number = new Intl.NumberFormat('ru-RU');
   const dateLong = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
-  const dateShort = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
   const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'short' });
   const safeId = (value) => String(value || '');
   const localDay = (ms) => {
@@ -352,11 +351,28 @@
   }
 
   function monthsMarkup(stats) {
-    return stats.monthRows.map((row) => `<div class="recap-month${row.covered ? '' : ' uncovered'}" title="${row.covered ? `${number.format(row.count)} ${plural(row.count, 'событие', 'события', 'событий')}` : 'Нет доступных данных'}" aria-label="${esc(row.label)}: ${row.covered ? row.count : 'нет данных'}">
-      <span class="recap-month-value">${row.covered ? number.format(row.count) : '—'}</span>
-      <span class="recap-month-bar"><i style="height:${row.covered ? Math.max(row.count ? 8 : 2, row.count / stats.maxMonth * 100) : 2}%"></i></span>
+    // Месяцы без данных сливаются в один блок: пустая часть года не должна занимать весь график.
+    const parts = [];
+    let index = 0;
+    while (index < stats.monthRows.length) {
+      const row = stats.monthRows[index];
+      if (row.covered) {
+        parts.push(`<div class="recap-month" title="${number.format(row.count)} ${plural(row.count, 'событие', 'события', 'событий')}" aria-label="${esc(row.label)}: ${row.count}">
+      <span class="recap-month-value">${number.format(row.count)}</span>
+      <span class="recap-month-bar"><i style="height:${Math.max(row.count ? 8 : 2, row.count / stats.maxMonth * 100)}%"></i></span>
       <small>${esc(row.label)}</small>
-    </div>`).join('');
+    </div>`);
+        index += 1;
+        continue;
+      }
+      let last = index;
+      while (last + 1 < stats.monthRows.length && !stats.monthRows[last + 1].covered) last += 1;
+      const span = last - index + 1;
+      const range = span > 1 ? `${esc(stats.monthRows[index].label)} — ${esc(stats.monthRows[last].label)}` : esc(row.label);
+      parts.push(`<div class="recap-month-gap" style="grid-column:span ${span}" title="Нет доступных данных" aria-label="Нет данных: ${range}"><span>нет данных</span><small>${range}</small></div>`);
+      index = last + 1;
+    }
+    return parts.join('');
   }
 
   function daypartMarkup(stats) {
@@ -375,8 +391,10 @@
     const actualStart = data.period.actualStartMs;
     const actualEnd = data.period.actualEndMs;
     if (actualStart == null || actualEnd == null) return 'Пока нет событий внутри этого периода';
-    if (data.period.partial) return `Доступная история: ${dateLong.format(actualStart)} — ${dateShort.format(actualEnd)}`;
-    return `${dateLong.format(data.period.startMs)} — ${dateShort.format(data.period.endMs - 1)}`;
+    // Начало — самая ранняя найденная дата, конец — граница периода: последнее событие
+    // могло случиться раньше, а период итогов заканчивается первого декабря.
+    if (data.period.partial) return `Доступная история: ${dateLong.format(actualStart)} — ${dateLong.format(data.period.endMs)}`;
+    return `${dateLong.format(data.period.startMs)} — ${dateLong.format(data.period.endMs)}`;
   }
 
   function renderData(view, data, stats) {
@@ -410,6 +428,7 @@
         <div><span>Артистов на орбите</span><strong>${number.format(stats.uniqueArtists)}</strong><small>включая совместные работы</small></div>
         <div><span>Дней с музыкой</span><strong>${number.format(stats.activeDays)}</strong><small>самая длинная серия: ${stats.longestStreak}</small></div>
       </section>
+      <section class="recap-panel recap-exact-panel">${exactCard}</section>
       <div class="recap-main-grid">
         <section class="recap-panel recap-top-tracks"><div class="recap-section-head"><div><span>01 / СИЛЬНЕЙШАЯ ГРАВИТАЦИЯ</span><h2>Треки, к которым вы возвращались</h2></div><small>По числу объединённых событий</small></div>${tracksMarkup(stats)}</section>
         <section class="recap-panel recap-top-artists"><div class="recap-section-head"><div><span>02 / ЦЕНТРАЛЬНЫЕ ЗВЁЗДЫ</span><h2>Ваши артисты</h2></div></div><div class="recap-artist-grid">${artistsMarkup(stats)}</div></section>
@@ -421,7 +440,7 @@
       <section class="recap-panel recap-genres"><div class="recap-section-head"><div><span>05 / СОЗВЕЗДИЯ ВКУСА</span><h2>${stats.topGenres.length ? 'Жанры вашей орбиты' : 'Новые имена в этой истории'}</h2></div></div>
         ${stats.topGenres.length ? `<div class="recap-genre-list">${stats.topGenres.slice(0, 8).map((genre, index) => `<div><span>0${index + 1}</span><b>${esc(genreName(genre.title))}</b><small>${number.format(genre.plays)} ${plural(genre.plays, 'событие', 'события', 'событий')}</small></div>`).join('')}</div>` : `<div class="recap-new-artists">${stats.newestArtists.map((artist) => `<button data-recap-artist="${esc(artist.id)}" ${artist.id.startsWith('unknown-') ? 'disabled' : ''}><strong>${esc(artist.title)}</strong><small>${number.format(artist.plays)} ${plural(artist.plays, 'запуск', 'запуска', 'запусков')}</small></button>`).join('')}</div>`}
       </section>
-      <section class="recap-method">${exactCard}<div><span>Как считаются итоги</span><p>События Zvuk и приложения сопоставляются по треку и интервалу прослушивания. Совпадение становится одной записью; уникальные события каждого источника сохраняются.</p><button data-recap-toggle>${enabled() ? 'Остановить сбор статистики' : 'Возобновить сбор статистики'}</button><button data-recap-refresh>${icon('refresh')}Обновить данные</button></div></section>
+      <section class="recap-method"><div><span>Как считаются итоги</span><p>События Zvuk и приложения сопоставляются по треку и интервалу прослушивания. Совпадение становится одной записью; уникальные события каждого источника сохраняются.</p><button data-recap-toggle>${enabled() ? 'Остановить сбор статистики' : 'Возобновить сбор статистики'}</button><button data-recap-refresh>${icon('refresh')}Обновить данные</button></div></section>
     </div>`;
     hydrateIcons(view);
     markSeen(year);

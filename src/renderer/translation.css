@@ -2,9 +2,10 @@
 #spTabs { min-width:0; }
 #spSeg { display:flex; flex:1 1 auto; flex-wrap:nowrap; align-items:center; gap:4px; min-width:0; }
 #spSeg button[data-panel] { flex:0 1 auto; min-width:0; padding-inline:12px; white-space:nowrap; }
-#spSeg #spTranslateBtn { flex:0 0 auto; min-width:0; margin-left:auto; padding:0 10px; color:var(--text-2); white-space:nowrap; }
-#spSeg #spTranslateBtn .translate-label { font-size:10px; }
-#spSeg #spTranslateBtn.on { color:var(--nova-mint,var(--accent)); background:rgba(172,232,208,.08); }
+#spTabs #spTranslateBtn { flex:0 0 auto; min-width:0; margin-left:auto; height:30px; padding:0 10px; font-size:11px; white-space:nowrap; }
+#spTabs #spTranslateBtn .i { width:14px; height:14px; }
+#spTabs #spTranslateBtn .translate-label { font-size:11px; }
+#spTabs #spTranslateBtn.on { color:var(--nova-mint,var(--accent)); background:rgba(172,232,208,.08); }
 #npTranslateBtn { position:relative; min-width:34px; margin-left:2px; }
 #npTranslateBtn .translate-label { font-size:9px; white-space:nowrap; }
 #npTranslateBtn .i { width:15px; height:15px; }
@@ -20,8 +21,8 @@
 @media (max-width:460px) {
   #spSeg { gap:2px; }
   #spSeg button[data-panel] { padding-inline:8px; }
-  #spSeg #spTranslateBtn { padding-inline:7px; }
-  #spSeg #spTranslateBtn .translate-label { font-size:9px; }
+  #spTabs #spTranslateBtn { padding-inline:7px; }
+  #spTabs #spTranslateBtn .translate-label { font-size:9px; }
   #spBody .lyr-src { flex-wrap:wrap; }
   #spBody .lyr-src > span { flex-basis:calc(100% - 25px); }
   #spBody .lyr-off { width:100%; margin:2px 0 0 21px; padding:4px 0 0; border-left:0; border-top:1px solid rgba(255,255,255,.07); justify-content:flex-start; }

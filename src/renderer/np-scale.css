@@ -21,8 +21,12 @@ body.design-classic .np.lyrics-on { --cf: min(32vh, 24vw, 360px); }
   box-sizing: border-box;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
 }
+.np.lyrics-on .np-actions .chip { height: 32px; padding-inline: 9px; font-size: 12px; }
+.np.lyrics-on .np-vol { margin-left: 4px; padding-left: 8px; }
+.np.lyrics-on .np-vol .slider.vol { flex: 0 0 84px; }
+.np.lyrics-on .np-vol-val { width: 30px; font-size: 11px; }
 .np.lyrics-on .np-lyr-src {
   left: 54%;
   right: 24px;
