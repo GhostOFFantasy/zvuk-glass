@@ -18,7 +18,8 @@ const HEADER: f64 = 76.0;
 
 /// Домены, на которых разрешён вход. Окно входа грузит чужой сайт, а команды приложения
 /// доступны любому вебвью, поэтому уводить его на посторонний хост нельзя.
-const ALLOWED_HOSTS: [&str; 3] = ["zvuk.com", "zvooq.com", "sbercloud.ru"];
+/// sber.ru добавлен, потому что официальный вход Zvuk уводит на Sber ID (id.sber.ru).
+const ALLOWED_HOSTS: [&str; 4] = ["zvuk.com", "zvooq.com", "sbercloud.ru", "sber.ru"];
 
 /// Разрешена ли навигация окна входа: только HTTPS на доменах Zvuk и about:blank.
 pub(crate) fn allowed_url(url: &url::Url) -> bool {

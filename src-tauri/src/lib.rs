@@ -1733,17 +1733,22 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn login_window_stays_on_zvuk_hosts() {
+    fn login_window_stays_on_trusted_hosts() {
         use crate::auth_webview::allowed_url;
         let url = |s: &str| s.parse::<url::Url>().expect("url");
         assert!(allowed_url(&url("https://zvuk.com/")));
         assert!(allowed_url(&url("https://id.zvuk.com/?redirect_url=x")));
         assert!(allowed_url(&url("https://cdn.zvooq.com/a")));
+        // Официальный вход уводит на Sber ID — этот домен тоже доверенный.
+        assert!(allowed_url(&url("https://id.sber.ru/")));
+        assert!(allowed_url(&url("https://sber.ru/")));
         assert!(allowed_url(&url("about:blank")));
         assert!(!allowed_url(&url("https://evilzvuk.com/")));
         assert!(!allowed_url(&url("https://zvuk.com.evil.example/")));
         assert!(!allowed_url(&url("http://zvuk.com/")));
         assert!(!allowed_url(&url("https://example.com/")));
+        assert!(!allowed_url(&url("https://sber.ru.evil.example/")));
+        assert!(!allowed_url(&url("https://evilsber.ru/")));
     }
 
     #[test]
