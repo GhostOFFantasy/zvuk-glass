@@ -1873,6 +1873,13 @@
     return l ? l.tracks[+row.dataset.idx] : null;
   }
 
+  /** Подпись плейлиста в меню: у однофамильцев добавляем число треков, иначе их не различить. */
+  function playlistLabel(p, list) {
+    const title = p.title || '';
+    const same = list.filter((x) => (x.title || '').trim().toLowerCase() === title.trim().toLowerCase());
+    return same.length > 1 && p.trackCount != null ? `${title} · ${p.trackCount}` : title;
+  }
+
   function trackMenu(t, x, y, ctx = {}) {
     if (!t) return;
     const liked = App.likes.track.has(String(t.id));
@@ -1887,7 +1894,7 @@
         sub: () => [
           { label: 'Новый плейлист', icon: 'plus', onClick: () => createPlaylist([t.id]) },
           ...(own.length ? [{ sep: true }] : []),
-          ...own.map((p) => ({ label: p.title, icon: 'playlist', onClick: () => addToPlaylist(p, [t]) })),
+          ...own.map((p) => ({ label: playlistLabel(p, own), icon: 'playlist', onClick: () => addToPlaylist(p, [t]) })),
         ],
       },
       { sep: true },
@@ -1979,7 +1986,7 @@
           const own = App.playlists.filter((p) => App.isOwnPlaylist(p));
           openMenu(r.left, r.bottom + 6, [
             { label: 'Добавить в очередь', icon: 'addQueue', onClick: () => Player.addToQueue(rel.tracks.map((t) => ({ ...t, release: t.release || { id: rel.id, title: rel.title, image: rel.image } }))) },
-            { label: 'Добавить в плейлист', icon: 'addList', sub: () => [{ label: 'Новый плейлист', icon: 'plus', onClick: () => createPlaylist(rel.tracks.map((t) => t.id)) }, ...(own.length ? [{ sep: true }] : []), ...own.map((p) => ({ label: p.title, icon: 'playlist', onClick: () => addToPlaylist(p, rel.tracks) }))] },
+            { label: 'Добавить в плейлист', icon: 'addList', sub: () => [{ label: 'Новый плейлист', icon: 'plus', onClick: () => createPlaylist(rel.tracks.map((t) => t.id)) }, ...(own.length ? [{ sep: true }] : []), ...own.map((p) => ({ label: playlistLabel(p, own), icon: 'playlist', onClick: () => addToPlaylist(p, rel.tracks) }))] },
             { label: 'Скопировать ссылку', icon: 'link', onClick: () => copyLink(`https://zvuk.com/release/${rel.id}`) },
           ]);
         }
