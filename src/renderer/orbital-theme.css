@@ -420,7 +420,7 @@ body:not(.design-classic) .cf-item.cur .cf-card::before {
   border-top-color: color-mix(in srgb, var(--accent) 58%, transparent); border-radius: 50%;
   transform: rotateX(67deg) rotateZ(-14deg); pointer-events: none;
 }
-body:not(.design-classic) .cf-item.side .cf-dim { opacity: 0.25; }
+body:not(.design-classic) .cf-item.side .cf-dim { opacity: var(--dim, 0.25); }
 body:not(.design-classic) .cf-item.side .cf-label {
   left: 50%; right: auto; top: calc(100% + 30px); bottom: auto; width: 210px; margin-left: -105px; padding: 9px 12px 10px;
   border: 1px solid rgba(180,216,244,0.1); border-radius: 7px 15px 7px 15px; text-align: center;
@@ -430,7 +430,7 @@ body:not(.design-classic) .cf-item.side .cf-label {
 }
 body:not(.design-classic) .cf-item.side .cf-label .tag { margin-bottom: 5px; padding: 0; background: none; color: color-mix(in srgb, var(--accent) 74%, #d9efff); font: 500 8px var(--font-tech); letter-spacing: 1.5px; }
 body:not(.design-classic) .cf-item.side .cf-label .ttl { padding: 0; transform: none; }
-body:not(.design-classic) .cf-item.side .cf-label small { margin-top: 3px; padding: 0; transform: none; font: 450 10px var(--font); color: var(--text-3); }
+body:not(.design-classic) .cf-item.side .cf-label small { margin-top: 3px; padding: 0; transform: none; font: 450 10px var(--font); color: var(--text-2); }
 body:not(.design-classic) .cf-item.side .cf-label .go { display: none; }
 body:not(.design-classic) .cf-item.far:not(.hover) .cf-label { opacity: 0; }
 body:not(.design-classic) .cf-item.side.hover .cf-label { border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: linear-gradient(145deg, rgba(24,46,70,0.97), rgba(8,20,35,0.97)); }
@@ -553,7 +553,7 @@ body:not(.design-classic) .search-top > section:first-child { min-width: 0; }
 body:not(.design-classic) .np-meta::before {
   content: 'ТЕКУЩИЙ ТРЕК'; display: block; margin-bottom: 8px;
   color: color-mix(in srgb, var(--accent) 60%, var(--text-3));
-  font: 500 8px var(--font-tech); letter-spacing: 1.9px;
+  font: 500 9px var(--font-tech); letter-spacing: 1.9px;
 }
 body:not(.design-classic) .np.lyrics-on .np-meta::before { display: none; }
 body:not(.design-classic) #plPlay:not(.inkable), body:not(.design-classic) #npPlay:not(.inkable) {

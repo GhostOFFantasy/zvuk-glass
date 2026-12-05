@@ -30,9 +30,9 @@ body:not(.design-classic) .cf-item.side .cf-label {
 body:not(.design-classic) .cf-item.side.hover .cf-label {
   border-color: transparent; background: none; box-shadow: none;
 }
-body:not(.design-classic) .cf-item.side .cf-label .tag { margin-bottom: 4px; font-size: 7px; letter-spacing: 1.1px; }
-body:not(.design-classic) .cf-item.side .cf-label .ttl { font-size: 12px; font-weight: 550; line-height: 1.3; }
-body:not(.design-classic) .cf-item.side .cf-label small { margin-top: 3px; font-size: 9px; font-weight: 450; }
+body:not(.design-classic) .cf-item.side .cf-label .tag { margin-bottom: 4px; font-size: 8px; letter-spacing: 1.1px; }
+body:not(.design-classic) .cf-item.side .cf-label .ttl { font-size: 13px; font-weight: 550; line-height: 1.3; }
+body:not(.design-classic) .cf-item.side .cf-label small { margin-top: 3px; font-size: 10px; font-weight: 450; }
 
 /* Центрируем орбиту в правой половине, а не прижимаем её к правому краю. */
 body.theme-orbit .home-wave { grid-template-columns: minmax(0,1fr) minmax(360px,1fr); }

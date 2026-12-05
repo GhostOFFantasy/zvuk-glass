@@ -180,7 +180,7 @@ body:not(.design-classic) .wv-genres .chip { border-radius:11px; }
 
 
 /* Полноэкранная орбитальная очередь: 13 визуальных позиций над списком любой длины. */
-body:not(.design-classic) .np { --cf: min(37vh, 26vw, 420px); }
+body:not(.design-classic) .np { --cf: min(40vh, 26vw, 460px); }
 body:not(.design-classic) .np.lyrics-on,
 body:not(.design-classic) .np.viz-on { --cf: min(32vh, 24vw, 360px); }
 body:not(.design-classic) .np-flow {
@@ -208,7 +208,9 @@ body:not(.design-classic) .np-flow::before {
 body:not(.design-classic) .np-flow::after {
   bottom: 2%; width: calc(var(--cf) * 2.4); height: calc(var(--cf) * .2); opacity: .32;
 }
-body:not(.design-classic) .cf-item.side.far .cf-dim { opacity: .46; }
+body:not(.design-classic) .cf-item.side.far .cf-dim { opacity: var(--dim, .3); }
+/* Наведение снимает затемнение: правила тем перебивали его из styles.css. */
+body:not(.design-classic) .cf-item.side.hover .cf-dim { opacity: 0; }
 body:not(.design-classic) .cf-item.recycling .cf-art { filter: blur(4px); transition: filter .5s ease; }
 body:not(.design-classic) .cf-item.materializing .cf-art { animation: ringMaterialize .72s ease; }
 @keyframes ringMaterialize { from { filter: blur(5px) brightness(1.45); } to { filter: none; } }
@@ -216,7 +218,7 @@ body:not(.design-classic) .cf-item.materializing .cf-art { animation: ringMateri
   position: absolute; top: 56px; right: 26px; z-index: 3; display: flex; align-items: center; gap: 7px;
   max-width: calc(100vw - 52px); padding: 7px 11px; box-sizing: border-box; border-radius: 999px;
   color: var(--text-2); background: rgba(10,16,25,.42); box-shadow: inset 0 0 0 1px rgba(205,229,240,.08);
-  font: 550 10px var(--font); letter-spacing: .25px; white-space: nowrap; pointer-events: none;
+  font: 550 11px var(--font); letter-spacing: .25px; white-space: nowrap; pointer-events: none;
 }
 .np-queue-count:empty, body.design-classic .np-queue-count { display: none; }
 .np.viz-on .np-queue-count { right: 78px; }

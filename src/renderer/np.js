@@ -5,8 +5,7 @@
   const flow = document.getElementById('npFlow');
   const items = new Map(); // индекс в очереди → элемент
   const RANGE = 3;
-  const RING_RANGE = 6;
-  const RING_SLOTS = RING_RANGE * 2 + 1;
+  const RING_RANGE = 4;
   // Классическая Cover Flow остаётся отдельной геометрией.
   const X = [0, 0.98, 1.66, 2.2, 2.6];
   const SC = [1, 0.7, 0.54, 0.44, 0.38];
@@ -32,24 +31,42 @@
 
   function base(off, size, el) {
     if (!layout.classic) {
-      const angle = off * Math.PI * 2 / RING_SLOTS;
-      const sine = Math.sin(angle);
-      const cosine = Math.cos(angle);
-      const depth = (cosine + 1) / 2;
-      const radiusX = ringRadius(size);
-      const scale = off === 0 ? 1 : 0.16 + 0.42 * depth;
-      const ry = -sine * 28;
-      const x = sine * radiusX;
-      const y = (cosine - 1) * size * 0.32;
-      const z = (cosine - 1) * size * 0.45;
+      const a = Math.abs(off);
+      const sign = Math.sign(off);
+      const depth = off === 0 ? 1 : Math.max(0.1, 1 - a * 0.24);
+      const scale = off === 0 ? 1 : 0.2 + 0.42 * depth;
+      // Спутники расходятся от края центральной карточки на равный зазор и гаснут:
+      // дальние не возвращаются за неё и не слипаются между собой.
+      const halfOf = (i) => (0.2 + 0.42 * Math.max(0.1, 1 - i * 0.24)) * size / 2;
+      let halves = 0;
+      for (let i = 1; i <= 3; i++) halves += halfOf(i) * 2;
+      // Зазор подстраивается под ширину окна: в узком окне он сжимается, чтобы крайние карточки не обрезались.
+      const available = layout.width / 2 - size * 0.04;
+      const gap = Math.max(size * 0.03, Math.min(size * 0.09, (available - size / 2 - halves) / 3));
+      const last = Math.min(a, 4);
+      let edge = size / 2;
+      let center = 0;
+      for (let i = 1; i <= last; i++) {
+        const half = halfOf(i);
+        edge += gap + half;
+        if (i === last) { center = edge; break; }
+        edge += half;
+      }
+      const y = -a * 0.04 * size;
+      const z = -a * 0.16 * size;
+      // Перспектива сжимает дальние карточки к центру — компенсируем, чтобы зазоры оставались равными.
+      const x = sign * center * (1 + Math.abs(z) / 1600);
+      const turn = -sign * Math.min(1, a / 3);
       // Наклоняем только обложку: подпись остаётся ровной и строго по её центру.
-      el.style.setProperty('--satellite-tilt', `${(-sine * 3).toFixed(2)}deg`);
+      el.style.setProperty('--satellite-tilt', `${(turn * 3).toFixed(2)}deg`);
       el.style.setProperty('--satellite-scale', scale.toFixed(3));
-      el.style.setProperty('--orbit-ry', `${ry.toFixed(2)}deg`);
+      el.style.setProperty('--orbit-ry', `${(turn * 24).toFixed(2)}deg`);
+      // Карточка остаётся плотной: затемняем обложку, а не саму карточку — иначе сквозь неё видна линия кольца.
+      el.style.setProperty('--dim', (off === 0 ? 0 : Math.min(0.5, 0.14 + a * 0.12)).toFixed(2));
       el.style.zIndex = String(100 + Math.round(depth * 100));
       return {
         t: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-        o: off === 0 ? 1 : Math.max(0.18, 0.28 + 0.72 * depth), ry: 0, labelScale: 1 / scale,
+        o: a >= 4 ? 0 : 1, ry: 0, labelScale: 1 / scale,
       };
     }
     const a = Math.min(4, Math.abs(off));
@@ -89,7 +106,8 @@
   // Ближние карточки кольца показываются крупно, дальние — втрое меньше:
   // 600px во всех слотах давали около 19 МБ декодированной памяти.
   function coverSize(i) {
-    return Math.abs(ringOffset(i)) <= 2 ? 600 : 240;
+    const a = Math.abs(ringOffset(i));
+    return a <= 1 ? 600 : a === 2 ? 320 : 200;
   }
 
   function build(i, t) {
