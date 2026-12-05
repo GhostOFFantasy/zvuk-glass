@@ -4,7 +4,7 @@
    выпуска берёт описание релиза на GitHub — поэтому каждую новую версию нужно описать здесь. */
 window.ZG_CHANGELOG = [
   {
-    version: '4.5.0',
+    version: '4.4.5',
     items: [
       {
         icon: 'pulse',
