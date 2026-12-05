@@ -20,7 +20,17 @@ body.theme-orbit .card { border-radius: 18px; }
 body.theme-orbit .card .cover { box-shadow: 0 12px 28px rgba(0,0,0,.23); }
 body.theme-orbit .card.round::before { border-color: rgba(188,178,244,.18); }
 body.theme-orbit .tracks { padding: 6px; border: 1px solid var(--orbit-line); border-radius: 18px; background: rgba(255,255,255,.012); }
-body.theme-orbit .tracks-head { min-height: 30px; }
+/* Шапка таблицы — та же матовая панель, что и карточки настроек: тот же цвет, кромка и радиус, без размытия. */
+body.theme-orbit .tracks-head {
+  min-height: 30px;
+  padding: 7px 13px 8px;
+  border: 1px solid var(--orbit-line);
+  border-radius: 12px;
+  background: var(--orbit-panel);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.025);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 body.theme-orbit .tr { border-radius: 12px; }
 body.theme-orbit .tr.playing { background: rgba(172,232,208,.075); box-shadow: inset 2px 0 0 var(--orbit-mint); }
 body.theme-orbit .section-head .arrows .icon-btn, body.theme-orbit .actions .icon-btn { border: 1px solid var(--orbit-line); background: rgba(255,255,255,.028); }
