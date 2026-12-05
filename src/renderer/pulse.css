@@ -46,6 +46,20 @@
 .pulse-dialog.compact h2 { font-size:39px; }
 .pulse-result-score { display:flex; flex-direction:column; gap:5px; margin:0 0 14px; color:var(--pulse-mint); font-size:42px; line-height:1; font-weight:500; font-variant-numeric:tabular-nums; }
 .pulse-result-score small { color:var(--text-3); font-size:7px; letter-spacing:1.4px; }
+/* Плашка за чистое прохождение и блок статистики — как на экране результатов Festival. */
+.sync-result-plate { margin:-2px 0 12px; padding:5px 13px; border-radius:999px; color:#14231d; background:var(--pulse-mint); font-size:8px; font-weight:700; letter-spacing:1.2px; }
+.sync-result-stats { display:grid; grid-template-columns:1fr 1fr; gap:7px 14px; width:100%; margin:0 0 14px; padding:11px 13px; border-radius:12px; text-align:left; background:rgba(255,255,255,.03); box-shadow:inset 0 0 0 1px var(--line); }
+.sync-result-stats > div { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
+.sync-result-stats small { color:var(--text-3); font-size:7px; letter-spacing:.9px; white-space:nowrap; }
+.sync-result-stats b { color:var(--text); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+@media (max-width:600px) { .sync-result-stats { grid-template-columns:1fr; } }
+/* Экран результатов компактнее обычного диалога: заголовок, счёт и статистика должны помещаться без прокрутки. */
+.pulse-dialog.result { padding:21px 26px; }
+.pulse-dialog.result h2 { margin:8px 0 9px; font-size:clamp(25px,2.6vw,35px); }
+.pulse-dialog.result .sync-result-stars { margin:8px 0 0; }
+.pulse-dialog.result .sync-result-stars span { font-size:27px; }
+.pulse-dialog.result .pulse-result-score { font-size:34px; margin-bottom:10px; }
+.pulse-dialog.result .pulse-primary { min-height:38px; }
 .sync-unlocks { margin:-4px 0 14px; padding:9px 13px; border:1px solid rgba(172,232,208,.18); border-radius:10px; color:var(--pulse-mint); background:rgba(172,232,208,.055); font-size:9px; }
 .sync-unlocks b { margin-left:5px; }
 .sync-prepare-meter { width:min(260px,90%); height:5px; overflow:hidden; border-radius:5px; background:rgba(255,255,255,.08); }

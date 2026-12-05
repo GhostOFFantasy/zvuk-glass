@@ -60,6 +60,8 @@ export function mountPulse(view) {
   let holdTicks = 0;
   let lastJudge = null;
   let lastOffset = 0;
+  let offsetSum = 0;
+  let offsetCount = 0;
   let difficulty = 'normal';
   try { difficulty = localStorage.getItem('zg.pulse.difficulty') || 'normal'; } catch {}
   if (!DIFFICULTIES[difficulty]) difficulty = 'normal';
@@ -239,6 +241,7 @@ export function mountPulse(view) {
     energy = 0;
     lastJudge = null;
     lastOffset = 0;
+    offsetSum = offsetCount = 0;
     overdriveUntil = 0;
     overdriveCapacity = 0;
     overdriveActivations = 0;
@@ -276,7 +279,12 @@ export function mountPulse(view) {
       overlay.innerHTML = '<div class="pulse-dialog compact"><span class="pulse-kicker">ВЫСТУПЛЕНИЕ ПРИОСТАНОВЛЕНО</span><h2>Пауза</h2><p>Музыка и ноты остановлены в одной точке.</p><button class="pulse-primary" data-pg-action="resume">Продолжить</button><button class="pulse-secondary" data-pg-action="restart">Начать заново</button><button class="pulse-secondary" data-pg-action="title">Сменить сложность</button></div>';
     } else if (next === 'result') {
       const stars = starCount();
-      overlay.innerHTML = `<div class="pulse-dialog result"><span class="pulse-kicker">ВЫСТУПЛЕНИЕ ЗАВЕРШЕНО</span><div class="sync-result-stars">${Array.from({ length: 5 }, (_, index) => `<span class="${index < stars ? 'earned' : ''}">★</span>`).join('')}</div><h2>${stars === 5 ? 'Блестяще!' : stars >= 3 ? 'Отличное шоу' : 'Ещё один дубль'}</h2><div class="pulse-result-score">${Math.round(score).toLocaleString('ru-RU')}<small>ОЧКОВ</small></div><p>Точность ${accuracy().toLocaleString('ru-RU')}% · лучшая серия ${maxCombo}<br>Perfect ${perfect} · Great ${great} · Good ${good} · Miss ${misses}</p><button class="pulse-primary" data-pg-action="restart">Сыграть ещё раз</button><button class="pulse-secondary" data-pg-action="title">Сменить сложность</button></div>`;
+      const total = notes.length;
+      const goodTotal = great + good;
+      const share = (value) => (total ? Math.round(value / total * 100) : 0);
+      const average = offsetCount ? Math.round(offsetSum / offsetCount * 1000) : 0;
+      const flawless = judged > 0 && misses === 0;
+      overlay.innerHTML = `<div class="pulse-dialog result"><span class="pulse-kicker">ВЫСТУПЛЕНИЕ ЗАВЕРШЕНО · ${DIFFICULTIES[difficulty].label.toUpperCase()}</span><div class="sync-result-stars">${Array.from({ length: 5 }, (_, index) => `<span class="${index < stars ? 'earned' : ''}">★</span>`).join('')}</div><h2>${stars === 5 ? 'Блестяще!' : stars >= 3 ? 'Отличное шоу' : 'Ещё один дубль'}</h2><div class="pulse-result-score">${Math.round(score).toLocaleString('ru-RU')}<small>ОЧКОВ</small></div>${flawless ? '<div class="sync-result-plate">БЕЗ ПРОМАХОВ</div>' : ''}<div class="sync-result-stats"><div><small>ВСЕГО НОТ</small><b>${total}</b></div><div><small>ИДЕАЛЬНЫХ</small><b>${perfect} · ${share(perfect)}%</b></div><div><small>ХОРОШИХ</small><b>${goodTotal} · ${share(goodTotal)}%</b></div><div><small>ПРОПУЩЕНО</small><b>${misses} · ${share(misses)}%</b></div><div><small>ЛУЧШАЯ СЕРИЯ</small><b>${maxCombo}</b></div><div><small>СРЕДНЕЕ ОТКЛОНЕНИЕ</small><b>${average > 0 ? '+' : ''}${average} мс</b></div></div><button class="pulse-primary" data-pg-action="restart">Сыграть ещё раз</button><button class="pulse-secondary" data-pg-action="title">Сменить сложность</button></div>`;
     }
     for (const button of overlay.querySelectorAll('[data-pg-action]')) {
       button.addEventListener('click', (event) => { event.stopPropagation(); onClick(event); });
@@ -429,6 +437,8 @@ export function mountPulse(view) {
     note.judgement = kind;
     lastJudge = kind;
     lastOffset = offset;
+    offsetSum += offset;
+    offsetCount++;
     note.state = note.duration ? 'holding' : 'hit';
     if (note.duration) { activeHolds.set(note.lane, note); holds++; }
     effects.push({ lane: note.lane, at: performance.now(), kind, life: kind === 'perfect' ? 460 : 380 });
@@ -569,37 +579,62 @@ export function mountPulse(view) {
   const staticContext = staticLayer.getContext('2d', { alpha: false });
   let staticBuilds = 0;
   function geometry() {
-    const laneWidth = Math.min(width * .68, 820);
+    // Панель узкая, как в Festival: около половины сцены внизу и умеренное сужение к горизонту.
+    const laneWidth = Math.min(width * .46, 640);
     const left = (width - laneWidth) / 2;
     const horizon = Math.max(100, height * .19);
     const hitY = height - Math.max(138, height * .23);
-    const topWidth = laneWidth * .36;
+    const topWidth = laneWidth * .45;
     return { laneWidth, left, horizon, hitY, topWidth };
   }
 
+  // Звёзды статичного неба: координаты детерминированы, чтобы фон не дрожал между кадрами.
+  const STARS = Array.from({ length: 90 }, (_, index) => {
+    const hash = (seed) => { const value = Math.sin(seed * 12.9898) * 43758.5453; return value - Math.floor(value); };
+    return { x: hash(index * 1.31 + 1), y: hash(index * 2.17 + 5), r: .5 + hash(index * 3.7) * 1.1, a: .18 + hash(index * 5.3) * .5 };
+  });
   function renderStatic() {
     staticLayer.width = canvas.width;
     staticLayer.height = canvas.height;
     const target = staticContext;
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const bg = target.createLinearGradient(0, 0, width, height);
-    bg.addColorStop(0, '#07112d'); bg.addColorStop(.42, '#25104c'); bg.addColorStop(.72, '#5a135e'); bg.addColorStop(1, '#0b1634');
-    target.fillStyle = bg; target.fillRect(0, 0, width, height);
-    const light = target.createRadialGradient(width * .5, height * .15, 0, width * .5, height * .15, width * .65);
-    light.addColorStop(0, 'rgba(61,235,255,.54)'); light.addColorStop(.25, 'rgba(151,61,255,.24)'); light.addColorStop(.7, 'rgba(255,43,158,.08)'); light.addColorStop(1, 'rgba(0,0,0,0)');
-    target.fillStyle = light; target.fillRect(0, 0, width, height);
-    // Арка, лучи и зал рисуются в draw(): они живут в такт музыке, а не висят картинкой.
     const { laneWidth, left, horizon, hitY, topWidth } = geometry();
+    // Небо: тёмный градиент, сияние у горизонта и звёзды.
+    const bg = target.createLinearGradient(0, 0, 0, height);
+    bg.addColorStop(0, '#05060d'); bg.addColorStop(.5, '#0a0c18'); bg.addColorStop(1, '#10131f');
+    target.fillStyle = bg; target.fillRect(0, 0, width, height);
+    const light = target.createRadialGradient(width * .5, horizon, 0, width * .5, horizon, width * .62);
+    light.addColorStop(0, 'rgba(188,178,244,.22)'); light.addColorStop(.45, 'rgba(172,232,208,.07)'); light.addColorStop(1, 'rgba(0,0,0,0)');
+    target.fillStyle = light; target.fillRect(0, 0, width, height);
+    for (const star of STARS) {
+      target.fillStyle = `rgba(233,240,255,${star.a})`;
+      target.beginPath(); target.arc(star.x * width, star.y * horizon, star.r, 0, Math.PI * 2); target.fill();
+    }
+    // Пол сцены: внизу темнее, чтобы толпа читалась силуэтами.
+    const floor = target.createLinearGradient(0, horizon, 0, height);
+    floor.addColorStop(0, 'rgba(4,5,10,0)'); floor.addColorStop(1, 'rgba(4,5,10,.55)');
+    target.fillStyle = floor; target.fillRect(0, horizon, width, height - horizon);
+    // Лучи, колонны, толпа и фейерверк рисуются в draw(): они живут в такт музыке, а не висят картинкой.
     const trackGradient = target.createLinearGradient(0, horizon, 0, height);
-    trackGradient.addColorStop(0, 'rgba(6,7,24,.88)'); trackGradient.addColorStop(.62, 'rgba(12,10,34,.94)'); trackGradient.addColorStop(1, '#17123a');
+    trackGradient.addColorStop(0, 'rgba(5,7,13,.9)'); trackGradient.addColorStop(.62, 'rgba(7,9,16,.94)'); trackGradient.addColorStop(1, '#0a0d17');
     target.fillStyle = trackGradient; target.beginPath();
     target.moveTo(left + (laneWidth - topWidth) / 2, horizon); target.lineTo(left + (laneWidth + topWidth) / 2, horizon);
     target.lineTo(left + laneWidth, height); target.lineTo(left, height); target.closePath(); target.fill();
+    // Мягкое синее свечение у основания панели — как в Festival.
+    target.save();
+    target.beginPath();
+    target.moveTo(left + (laneWidth - topWidth) / 2, horizon); target.lineTo(left + (laneWidth + topWidth) / 2, horizon);
+    target.lineTo(left + laneWidth, height); target.lineTo(left, height); target.closePath(); target.clip();
+    const baseGlow = target.createRadialGradient(width / 2, height, 0, width / 2, height, laneWidth * .62);
+    baseGlow.addColorStop(0, 'rgba(86,152,255,.3)'); baseGlow.addColorStop(1, 'rgba(86,152,255,0)');
+    target.fillStyle = baseGlow; target.fillRect(left, height - laneWidth * .62, laneWidth, laneWidth * .62);
+    target.restore();
     for (let lane = 0; lane <= laneCount; lane++) {
       const bottom = left + laneWidth * lane / laneCount;
       const top = left + (laneWidth - topWidth) / 2 + topWidth * lane / laneCount;
-      target.strokeStyle = lane === 0 || lane === laneCount ? 'rgba(172,147,255,.45)' : 'rgba(181,164,255,.17)';
-      target.lineWidth = lane === 0 || lane === laneCount ? 2 : 1;
+      const edge = lane === 0 || lane === laneCount;
+      target.strokeStyle = edge ? 'rgba(206,226,255,.5)' : 'rgba(206,226,255,.08)';
+      target.lineWidth = edge ? 1.5 : 1;
       target.beginPath(); target.moveTo(top, horizon); target.lineTo(bottom, height); target.stroke();
     }
     staticBuilds++;
@@ -607,11 +642,13 @@ export function mountPulse(view) {
 
   // ---------- Живая сцена: лучи, арка и зал откликаются на музыку ----------
   const freq = new Uint8Array(1024);
-  const scene = { bass: 0, mid: 0, high: 0, energy: 0 };
+  const BAND_COUNT = 14;
+  const scene = { bass: 0, mid: 0, high: 0, energy: 0, bands: new Float32Array(BAND_COUNT) };
   function readSpectrum() {
     const analyser = AudioFX.analyser;
     if (!AudioFX.ready || !analyser || state !== 'play') {
       scene.bass *= .9; scene.mid *= .9; scene.high *= .9; scene.energy *= .9;
+      for (let band = 0; band < BAND_COUNT; band++) scene.bands[band] *= .9;
       return scene;
     }
     analyser.getByteFrequencyData(freq);
@@ -633,56 +670,140 @@ export function mountPulse(view) {
     scene.mid = mid / Math.max(1, midEnd - bassEnd);
     scene.high = high / Math.max(1, highEnd - midEnd);
     scene.energy = (scene.bass + scene.mid + scene.high) / 3;
+    // Полосы для световых колонн: логарифмическая раскладка по спектру и мягкое сглаживание.
+    for (let band = 0; band < BAND_COUNT; band++) {
+      const from = Math.floor(Math.pow(band / BAND_COUNT, 1.6) * (highEnd - 1));
+      const to = Math.max(from + 1, Math.floor(Math.pow((band + 1) / BAND_COUNT, 1.6) * (highEnd - 1)));
+      let sum = 0;
+      for (let i = from; i < to && i < bins; i++) sum += freq[i] / 255;
+      const value = Math.min(1, sum / Math.max(1, to - from) * 1.35);
+      scene.bands[band] += (value - scene.bands[band]) * .4;
+    }
     return scene;
   }
 
-  function drawScene(now, overdriving) {
-    const live = reduced() ? { bass: 0, mid: 0, high: 0, energy: 0 } : readSpectrum();
-    const pulse = 1 + live.energy * .05;
-    context.save();
-    context.lineWidth = Math.max(12, width * .014) * (1 + live.bass * .25);
-    for (let ring = 0; ring < 3; ring++) {
-      context.strokeStyle = ['rgba(41,230,255,.18)', 'rgba(255,58,190,.18)', 'rgba(255,214,69,.12)'][ring];
-      context.globalAlpha = Math.min(1, .7 + live.bass * .9);
-      context.beginPath();
-      context.ellipse(width / 2, height * .18, width * (.32 + ring * .12) * pulse, height * (.22 + ring * .08) * pulse, 0, Math.PI, Math.PI * 2);
-      context.stroke();
+  // Фейерверк: залп из 16 искр с затуханием, список чистится по возрасту.
+  const fireworks = [];
+  let lastFirework = 0;
+  function spawnFirework(now, horizon) {
+    const palette = ['172,232,208', '188,178,244', '243,184,207', '242,207,139'];
+    const parts = [];
+    for (let index = 0; index < 16; index++) {
+      const angle = index / 16 * Math.PI * 2;
+      const speed = 70 + (index % 3) * 28;
+      parts.push({ vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed });
     }
-    const beams = [[.12, '#44e9ff'], [.29, '#ff4bb6'], [.71, '#ffd44d'], [.88, '#6e78ff']];
-    for (const [position, color] of beams) {
-      const sway = Math.sin(now * .0011 + position * 9) * .03 + (position - .5) * live.mid * .12;
-      const gradient = context.createLinearGradient(position * width, 0, width / 2, height * .62);
-      gradient.addColorStop(0, color);
-      gradient.addColorStop(1, 'rgba(20,10,60,0)');
-      context.globalAlpha = Math.min(.4, .07 + live.bass * .2 + (overdriving ? .08 : 0));
+    fireworks.push({ at: now, x: width * (.1 + Math.random() * .8), y: horizon * (.18 + Math.random() * .5), rgb: palette[fireworks.length % palette.length], parts });
+    if (fireworks.length > 6) fireworks.shift();
+  }
+  function drawFireworks(now) {
+    if (!fireworks.length) return;
+    context.globalCompositeOperation = 'lighter';
+    for (let index = fireworks.length - 1; index >= 0; index--) {
+      const burst = fireworks[index];
+      const age = now - burst.at;
+      if (age > 1500) { fireworks.splice(index, 1); continue; }
+      const seconds = age / 1000;
+      context.fillStyle = `rgba(${burst.rgb},${(1 - age / 1500).toFixed(3)})`;
+      for (const part of burst.parts) {
+        context.fillRect(burst.x + part.vx * seconds, burst.y + part.vy * seconds + 60 * seconds * seconds, 3, 3);
+      }
+      if (age < 240) {
+        context.beginPath(); context.arc(burst.x, burst.y, 9 * (1 - age / 240), 0, Math.PI * 2); context.fill();
+      }
+    }
+    context.globalCompositeOperation = 'source-over';
+  }
+
+  function drawScene(now, overdriving) {
+    const live = reduced() ? { bass: 0, mid: 0, high: 0, energy: 0, bands: scene.bands } : readSpectrum();
+    const { laneWidth, left, horizon, topWidth } = geometry();
+    // Сцена рисуется позади панели: панель — плотный объект, а не стекло.
+    context.save();
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.moveTo(left + (laneWidth - topWidth) / 2, horizon); context.lineTo(left + (laneWidth + topWidth) / 2, horizon);
+    context.lineTo(left + laneWidth, height); context.lineTo(left, height); context.closePath();
+    context.clip('evenodd');
+
+    // Лучи со сцены: четыре мягких пучка, качаются и светлеют от баса.
+    context.globalCompositeOperation = 'lighter';
+    const beams = [[.05, '172,232,208'], [.17, '188,178,244'], [.95, '188,178,244'], [.83, '243,184,207']];
+    for (let index = 0; index < beams.length; index++) {
+      const [position, rgb] = beams[index];
+      const sway = Math.sin(now * .0008 + index * 1.9) * .05 + (position - .5) * live.mid * .12;
+      const from = position * width;
+      const to = width * .5 + (position + sway - .5) * width * .55;
+      const gradient = context.createLinearGradient(from, 0, to, height * .92);
+      gradient.addColorStop(0, `rgba(${rgb},1)`); gradient.addColorStop(1, `rgba(${rgb},0)`);
+      context.globalAlpha = Math.min(.3, .05 + live.bass * .17 + (overdriving ? .07 : 0));
       context.fillStyle = gradient;
       context.beginPath();
-      context.moveTo(position * width - 8, 0); context.lineTo(position * width + 8, 0);
-      context.lineTo(width * .5 + (position + sway - .5) * width * .6, height * .68);
-      context.lineTo(width * .5 + (position + sway - .5) * width * .25, height * .68);
-      context.closePath();
-      context.fill();
+      context.moveTo(from - 7, 0); context.lineTo(from + 7, 0);
+      context.lineTo(to + width * .055, height * .92); context.lineTo(to - width * .055, height * .92);
+      context.closePath(); context.fill();
     }
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = 'source-over';
+
+    // Дымка у горизонта светится в такт.
+    const haze = context.createLinearGradient(0, horizon - 46, 0, horizon + 70);
+    haze.addColorStop(0, 'rgba(172,232,208,0)');
+    haze.addColorStop(.45, `rgba(172,232,208,${(.05 + live.energy * .1).toFixed(3)})`);
+    haze.addColorStop(1, 'rgba(188,178,244,0)');
+    context.fillStyle = haze;
+    context.fillRect(0, horizon - 46, width, 116);
+
+    // Световые колонны по бокам: уровень из спектра, как на концертных экранах.
+    const columnWidth = Math.max(16, width * .032);
+    const columnBottom = height * .62;
+    const step = (columnBottom - horizon * .34) / BAND_COUNT;
+    const segment = Math.max(5, step * .6);
+    for (const side of [0, 1]) {
+      const x = side ? width - columnWidth - width * .04 : width * .04;
+      for (let band = 0; band < BAND_COUNT; band++) {
+        const level = live.bands[side ? BAND_COUNT - 1 - band : band];
+        const lit = band < Math.round(level * BAND_COUNT);
+        const y = columnBottom - (band + 1) * step;
+        const tone = band / (BAND_COUNT - 1) < .5 ? '172,232,208' : '188,178,244';
+        context.fillStyle = lit ? `rgba(${tone},.6)` : `rgba(${tone},.07)`;
+        context.beginPath(); context.roundRect(x, y, columnWidth, segment, 3); context.fill();
+      }
+    }
+
+    // Overdrive: тёплая заливка у горизонта и фейерверк в небе.
     if (overdriving) {
-      // Overdrive: зал загорается над горизонтом.
       const flash = .5 + .5 * Math.sin(now * .012);
-      const glow = context.createRadialGradient(width * .5, height * .18, 0, width * .5, height * .18, width * .45);
-      glow.addColorStop(0, `rgba(255,214,90,${(.16 + flash * .16).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(0,0,0,0)');
-      context.globalAlpha = 1;
-      context.fillStyle = glow;
-      context.fillRect(0, 0, width, height * .5);
+      const wash = context.createRadialGradient(width * .5, horizon, 0, width * .5, horizon, width * .5);
+      wash.addColorStop(0, `rgba(242,207,139,${(.14 + flash * .12).toFixed(3)})`);
+      wash.addColorStop(1, 'rgba(242,207,139,0)');
+      context.fillStyle = wash;
+      context.fillRect(0, 0, width, height);
+      if (!reduced() && now - lastFirework > 520) { lastFirework = now; spawnFirework(now, horizon); }
+    }
+    drawFireworks(now);
+
+    // Толпа: два ряда силуэтов, подпрыгивают от баса, у части подняты руки и светящиеся палочки.
+    for (const [baseY, stepX, scale] of [[height * .88, 30, 1], [height * .99, 23, 1.3]]) {
+      const count = Math.ceil(width / stepX);
+      for (let index = 0; index < count; index++) {
+        const x = index * stepX + (index % 3) * 4 + (scale > 1 ? 9 : 0);
+        const hop = live.bass * (9 + (index % 4) * 4) * (.55 + .45 * Math.sin(now * .0045 + index * 1.7));
+        const y = baseY - hop;
+        context.fillStyle = 'rgba(3,4,10,.8)';
+        context.beginPath(); context.arc(x, y - 13 * scale, 4.4 * scale, 0, Math.PI * 2); context.fill();
+        context.fillRect(x - 5.5 * scale, y - 8 * scale, 11 * scale, 26 * scale);
+        if (index % 4 === 1) {
+          context.fillRect(x - 7 * scale, y - 27 * scale, 2.4 * scale, 17 * scale);
+          context.fillRect(x + 4.6 * scale, y - 27 * scale, 2.4 * scale, 17 * scale);
+        }
+        if (index % 5 === 2) {
+          context.fillStyle = index % 2 ? 'rgba(172,232,208,.8)' : 'rgba(188,178,244,.8)';
+          context.fillRect(x + 6 * scale, y - 31 * scale - hop * .4, 2.2 * scale, 9 * scale);
+        }
+      }
     }
     context.restore();
-    // Зал подпрыгивает в такт: у каждого зрителя своя фаза, чтобы толпа не дышала строем.
-    context.fillStyle = 'rgba(3,5,18,.62)';
-    for (let index = 0; index < Math.ceil(width / 26); index++) {
-      const x = index * 26 + (index % 3) * 4;
-      const hop = live.bass * (7 + (index % 4) * 3) * (.6 + .4 * Math.sin(now * .004 + index));
-      const y = height * .18 + (index % 5) * 3 - hop;
-      context.beginPath(); context.arc(x, y - 12, 4 + index % 2, 0, Math.PI * 2); context.fill();
-      context.fillRect(x - 5, y - 7, 10, 18);
-    }
   }
 
   function draw(now) {
@@ -697,7 +818,7 @@ export function mountPulse(view) {
       const bottomR = left + laneWidth * (lane + 1) / laneCount;
       const topL = left + (laneWidth - topWidth) / 2 + topWidth * lane / laneCount;
       const topR = left + (laneWidth - topWidth) / 2 + topWidth * (lane + 1) / laneCount;
-      context.fillStyle = pressed.has(lane) ? `${COLORS[lane]}30` : lane % 2 ? 'rgba(0,0,0,.10)' : 'rgba(255,255,255,.018)';
+      context.fillStyle = pressed.has(lane) ? `${COLORS[lane]}1c` : lane % 2 ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.01)';
       context.beginPath(); context.moveTo(topL, horizon); context.lineTo(topR, horizon); context.lineTo(bottomR, hitY + 40); context.lineTo(bottomL, hitY + 40); context.closePath(); context.fill();
     }
     // Тактовые линии едут вместе с нотами: каждая четвёртая — граница такта.
@@ -714,8 +835,8 @@ export function mountPulse(view) {
         const y = horizon + eased * (hitY - horizon);
         const currentWidth = topWidth + (laneWidth - topWidth) * eased;
         const bar = ((beat % 4) + 4) % 4 === 0;
-        context.strokeStyle = bar ? 'rgba(189,169,255,.36)' : 'rgba(189,169,255,.13)';
-        context.lineWidth = bar ? 2 : 1;
+        context.strokeStyle = bar ? 'rgba(206,226,255,.11)' : 'rgba(206,226,255,.045)';
+        context.lineWidth = bar ? 1.5 : 1;
         context.beginPath(); context.moveTo((width - currentWidth) / 2, y); context.lineTo((width + currentWidth) / 2, y); context.stroke();
       }
     }
@@ -744,18 +865,21 @@ export function mountPulse(view) {
         context.stroke();
       }
     }
-    context.strokeStyle = overdriving ? '#ffd65a' : '#d7c8ff'; context.lineWidth = 3;
-    context.beginPath(); context.moveTo(left - 3, hitY); context.lineTo(left + laneWidth + 3, hitY); context.stroke();
+    // Линии попадания нет: её роль играет сам ряд рецепторов, как в Festival.
     const keyRadiusX = laneWidth / laneCount * .34;
+    const keyWidth = laneWidth / laneCount * .82;
+    const keyHeight = Math.max(8, keyWidth * .23);
     for (let lane = 0; lane < laneCount; lane++) {
       const keyX = left + laneWidth * (lane + .5) / laneCount;
-      context.fillStyle = pressed.has(lane) ? COLORS[lane] : '#17122f';
-      context.strokeStyle = COLORS[lane]; context.lineWidth = pressed.has(lane) ? 4 : 2.5;
-      context.beginPath(); context.ellipse(keyX, hitY, keyRadiusX, 11, 0, 0, Math.PI * 2); context.fill(); context.stroke();
-      context.strokeStyle = 'rgba(255,255,255,.65)'; context.lineWidth = 1;
-      context.beginPath(); context.ellipse(keyX, hitY - 1, keyRadiusX * .78, 6, 0, Math.PI, Math.PI * 2); context.stroke();
-      context.fillStyle = pressed.has(lane) ? '#101124' : '#f5f2ff'; context.font = '800 13px Inter, sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
-      context.fillText(laneNames[lane], keyX, hitY + 28);
+      const down = pressed.has(lane);
+      context.fillStyle = down ? COLORS[lane] : 'rgba(8,10,18,.86)';
+      context.strokeStyle = down ? '#ffffff' : COLORS[lane];
+      context.lineWidth = down ? 2.5 : 2;
+      context.beginPath(); context.roundRect(keyX - keyWidth / 2, hitY - keyHeight / 2, keyWidth, keyHeight, keyHeight / 2); context.fill(); context.stroke();
+      // Подпись клавиши внутри рецептора: подсказка остаётся, а под панелью ничего не мешает множителю.
+      context.fillStyle = down ? 'rgba(10,12,20,.8)' : 'rgba(226,236,255,.55)';
+      context.font = '700 11px Inter, sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
+      context.fillText(laneNames[lane], keyX, hitY + .5);
     }
     if (state === 'play' || state === 'pause') {
       for (let i = noteCursor; i < notes.length; i++) {
@@ -771,27 +895,56 @@ export function mountPulse(view) {
         const currentWidth = topWidth + (laneWidth - topWidth) * eased;
         const currentLeft = left + (laneWidth - currentWidth) / 2;
         const x = currentLeft + currentWidth * (note.lane + .5) / laneCount;
-        const noteWidth = currentWidth / laneCount * .70;
-        const noteHeight = 10 + eased * 15;
+        const noteWidth = currentWidth / laneCount * .82;
+        const noteHeight = Math.max(5, noteWidth * .23);
         const laneColor = note.overdrive ? '#e9fbff' : COLORS[note.lane];
         // Светящиеся ноты: фразы Overdrive и все ноты, пока Overdrive активен.
         const glowing = !reduced() && (note.overdrive || overdriving);
         if (glowing) { context.shadowColor = note.overdrive ? 'rgba(190,240,255,.95)' : laneColor; context.shadowBlur = 10 + eased * 8; }
         if (note.duration) {
+          // Хвост удержания идёт точно по оси дорожки: обе точки считаются одной проекцией,
+          // поэтому дальний конец сам сходится в перспективу и не вылезает из дорожки.
           const endP = clamp(1 - (note.time + note.duration - time) / lookahead, 0, 1);
-          const endY = horizon + Math.pow(endP, 1.62) * (hitY - horizon);
-          context.fillStyle = note.overdrive ? 'rgba(169,238,255,.65)' : `${laneColor}8c`;
-          context.beginPath(); context.roundRect(x - noteWidth * .17, Math.min(y, endY), noteWidth * .34, Math.max(4, Math.abs(y - endY)), 4); context.fill();
-          // Отсечка: в этот момент клавишу нужно отпустить.
+          const endEased = Math.pow(endP, 1.62);
+          const endY = horizon + endEased * (hitY - horizon);
+          const endWidth = topWidth + (laneWidth - topWidth) * endEased;
+          const endX = left + (laneWidth - endWidth) / 2 + endWidth * (note.lane + .5) / laneCount;
+          if (Math.abs(y - endY) > 1) {
+            const beamHead = noteWidth * .14;
+            const beamTail = endWidth / laneCount * .82 * .075;
+            const fade = context.createLinearGradient(x, y, endX, endY);
+            fade.addColorStop(0, note.overdrive ? 'rgba(169,238,255,.88)' : `${laneColor}cc`);
+            fade.addColorStop(1, note.overdrive ? 'rgba(169,238,255,0)' : `${laneColor}00`);
+            context.fillStyle = fade;
+            context.beginPath();
+            context.moveTo(x - beamHead, y); context.lineTo(x + beamHead, y);
+            context.lineTo(endX + beamTail, endY); context.lineTo(endX - beamTail, endY);
+            context.closePath(); context.fill();
+            // Светлая сердцевина: хвост читается как луч, а не как полоса.
+            const core = context.createLinearGradient(x, y, endX, endY);
+            core.addColorStop(0, 'rgba(255,255,255,.6)'); core.addColorStop(1, 'rgba(255,255,255,0)');
+            context.fillStyle = core;
+            context.beginPath();
+            context.moveTo(x - beamHead * .34, y); context.lineTo(x + beamHead * .34, y);
+            context.lineTo(endX + beamTail * .34, endY); context.lineTo(endX - beamTail * .34, endY);
+            context.closePath(); context.fill();
+          }
+          // Отсечка отпускания: маленькая метка на дальнем конце, по размеру своей глубины.
+          const markWidth = endWidth / laneCount * .46;
+          const markHeight = 3 + endEased * 3;
           context.fillStyle = note.overdrive ? '#ffffff' : laneColor;
-          context.beginPath(); context.roundRect(x - noteWidth * .5, endY - 3, noteWidth, 6, 3); context.fill();
+          context.beginPath(); context.roundRect(endX - markWidth / 2, endY - markHeight / 2, markWidth, markHeight, markHeight / 2); context.fill();
         }
-        context.fillStyle = 'rgba(2,3,15,.72)';
-        context.beginPath(); context.roundRect(x - noteWidth / 2 - 2, y - noteHeight / 2 + 3, noteWidth + 4, noteHeight, 6); context.fill();
-        context.fillStyle = '#15142b'; context.strokeStyle = laneColor; context.lineWidth = 2 + eased;
-        context.beginPath(); context.roundRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight, 6); context.fill(); context.stroke();
-        context.strokeStyle = note.overdrive ? '#ffffff' : 'rgba(255,255,255,.75)'; context.lineWidth = 1.3;
-        context.beginPath(); context.moveTo(x - noteWidth * .34, y - noteHeight * .23); context.lineTo(x + noteWidth * .34, y - noteHeight * .23); context.stroke();
+        // Тень под нотой отделяет её от заливки дорожки.
+        context.fillStyle = 'rgba(2,3,15,.45)';
+        context.beginPath(); context.roundRect(x - noteWidth / 2 - 1, y - noteHeight / 2 + 2, noteWidth + 2, noteHeight, noteHeight / 2); context.fill();
+        // Нота — яркая залитая капсула цвета дорожки со светлым бликом сверху.
+        context.fillStyle = laneColor;
+        context.beginPath(); context.roundRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight, noteHeight / 2); context.fill();
+        context.fillStyle = 'rgba(255,255,255,.32)';
+        context.beginPath(); context.roundRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight * .5, [noteHeight / 2, noteHeight / 2, 0, 0]); context.fill();
+        context.strokeStyle = note.overdrive ? '#ffffff' : 'rgba(255,255,255,.4)'; context.lineWidth = 1;
+        context.beginPath(); context.roundRect(x - noteWidth / 2, y - noteHeight / 2, noteWidth, noteHeight, noteHeight / 2); context.stroke();
         if (glowing) context.shadowBlur = 0;
       }
     }
@@ -1111,7 +1264,7 @@ export function mountPulse(view) {
       period: chart?.period || null, beatPhase: chart?.beatPhase || 0, holds: chart?.holds || 0, overdriveNotes: chart?.overdrive || 0,
       laneSpread: chart?.laneSpread || [], sections: chart?.sections || 0, calibration, noteSpeed, sfxEnabled, trackTime: rawTime(), judgedTime: clock(), lastJudge, lastOffset,
       difficulty, laneCount, outputLatency: outputLatency(), overdriveUntil, overdriveActivations, stars: starCount(), multiplier: multiplier(), baseMultiplier: baseMultiplier(), scoreScale: 1,
-      hitWindows: { ...HIT_WINDOWS }, lookahead, drawAvg: drawCount ? drawTotal / drawCount : 0, drawMax, drawCount, staticBuilds, noteCursor,
+      hitWindows: { ...HIT_WINDOWS }, lookahead, drawAvg: drawCount ? drawTotal / drawCount : 0, drawMax, drawCount, staticBuilds, noteCursor, fireworks: fireworks.length,
       nextNote: nextNote() ? { ...nextNote() } : null, playing: Player.playing,
     }),
   };
