@@ -119,6 +119,12 @@ body.compact-sidebar .nav-item.active::after { content: ''; position: absolute; 
 .tr:hover { background: rgba(151, 199, 239, 0.075); }
 .tr.playing .tn { color: color-mix(in srgb, var(--accent) 72%, #fff); }
 .tr .du, .tracks-head { color: var(--text-3); }
+/* Шапка таблицы — такая же стеклянная панель, как карточки и меню: тот же градиент, кромка и размытие. */
+body:not(.design-classic) .tracks-head {
+  background: linear-gradient(145deg, rgba(157, 197, 235, 0.105), rgba(73, 102, 143, 0.04) 46%, rgba(25, 36, 59, 0.08));
+  box-shadow: inset 0 1px 0 rgba(241, 249, 255, 0.2), inset 0 0 0 1px rgba(190, 222, 255, 0.075), 0 12px 32px rgba(0, 3, 12, 0.3);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+}
 
 /* Общие кнопки */
 .btn { border-radius: 14px; background: rgba(152, 198, 237, 0.1); box-shadow: inset 0 0 0 1px rgba(210, 234, 255, 0.1), inset 0 1px 0 rgba(255,255,255,0.15); }

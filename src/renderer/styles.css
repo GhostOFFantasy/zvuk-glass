@@ -521,7 +521,7 @@ body.liquid-on .liquid {
 
 /* Список треков */
 .tracks { display: flex; flex-direction: column; gap: 2px; }
-.tracks-head { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; padding: 0 14px 14px; margin-bottom: 0; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; background: linear-gradient(to bottom, var(--bg) 58%, transparent); }
+.tracks-head { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; padding: 7px 14px 8px; margin-bottom: 8px; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; border-radius: calc(var(--radius) * 14 / 28); background: var(--glass); }
 .tr {
   display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; align-items: center;
   height: 58px; padding: 0 14px; border-radius: calc(var(--radius) * 16 / 28); cursor: default;

@@ -127,7 +127,7 @@ body.theme-orbit .card .cs { padding: 0 2px; font-size: 11.5px; }
 body.theme-orbit .card .play-orb { width: 43px; height: 43px; right: 12px; bottom: 12px; border-radius: 14px; transform: translateY(8px) scale(.95); }
 body.theme-orbit .play-orb.accent { color: #102019; background: var(--nova-mint); box-shadow: 0 8px 22px rgba(0,0,0,.25); }
 body.theme-orbit .tracks { gap: 3px; }
-body.theme-orbit .tracks-head { padding: 0 13px 8px; font: 500 10px var(--font); letter-spacing: .6px; }
+body.theme-orbit .tracks-head { padding: 7px 13px 8px; font: 500 10px var(--font); letter-spacing: .6px; }
 body.theme-orbit .tr { height: 62px; padding: 0 13px; border-radius: 13px; box-shadow: none; transition: background .2s ease, transform .25s var(--nova-ease); }
 body.theme-orbit .tr:hover { background: rgba(255,255,255,.04); box-shadow: none; transform: none; }
 body.theme-orbit .tr.playing { background: rgba(172,232,208,.07); box-shadow: inset 2px 0 0 var(--nova-mint); }
