@@ -521,7 +521,7 @@ body.liquid-on .liquid {
 
 /* Список треков */
 .tracks { display: flex; flex-direction: column; gap: 2px; }
-.tracks-head { position: sticky; top: 0; z-index: 3; background: var(--bg); display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; padding: 0 14px 14px; margin-bottom: 0; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.tracks-head { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; padding: 0 14px 14px; margin-bottom: 0; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; background: linear-gradient(to bottom, var(--bg) 58%, transparent); }
 .tr {
   display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 40px 56px 40px; gap: 14px; align-items: center;
   height: 58px; padding: 0 14px; border-radius: calc(var(--radius) * 16 / 28); cursor: default;
@@ -531,7 +531,8 @@ body.liquid-on .liquid {
 .tr.no-album { grid-template-columns: 36px minmax(0, 1fr) 40px 56px 40px; }
 .tracks.dated .tr, .tracks-head.dated { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.7fr) 84px 40px 56px 40px; }
 .tracks.dated .tr.no-album, .tracks-head.dated.no-album { grid-template-columns: 36px minmax(0, 1fr) 84px 40px 56px 40px; }
-.tr .pa, .tracks-head .pa { color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr .pa { color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tracks-head .pa { color: inherit; font-size: inherit; letter-spacing: inherit; }
 .tr:hover { background: rgba(255, 255, 255, 0.07); }
 .tr.sel { background: rgba(255, 255, 255, 0.11); }
 .tr .n { color: var(--text-3); text-align: center; font-variant-numeric: tabular-nums; position: relative; height: 24px; display: grid; place-items: center; }

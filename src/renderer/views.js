@@ -47,7 +47,7 @@
   function trackList(tracks, source, o = {}) {
     const listId = registerList(tracks, source);
     Lists.get(listId).options = o;
-    const head = o.head === false ? '' : `<div class="tracks-head${o.album === false ? ' no-album' : ''}${o.playedAt ? ' dated' : ''}" style="${o.album === false ? 'grid-template-columns:36px minmax(0,1fr) 40px 56px 40px' : ''}"><span style="text-align:center">#</span><span>Название</span>${o.album === false ? '' : '<span class="al">Альбом</span>'}${o.playedAt ? '<span class="pa">Когда</span>' : ''}<span></span><span style="text-align:right">${ICONS.clock ? icon('clock') : ''}</span><span></span></div>`;
+    const head = o.head === false ? '' : `<div class="tracks-head${o.album === false ? ' no-album' : ''}${o.playedAt ? ' dated' : ''}" style="${o.album === false ? 'grid-template-columns:36px minmax(0,1fr) 40px 56px 40px' : ''}"><span style="text-align:center">#</span><span>Название</span>${o.album === false ? '' : '<span class="al">Альбом</span>'}${o.playedAt ? '<span class="pa">Когда</span>' : ''}<span></span><span></span><span></span></div>`;
     // Не создаём тысячи узлов лишь для того, чтобы виртуализация тут же удалила их.
     // Небольшого стартового буфера достаточно для измерения строки и первого кадра.
     const initialCount = tracks.length >= 36 ? Math.min(32, tracks.length) : tracks.length;
